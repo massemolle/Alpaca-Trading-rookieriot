@@ -2,6 +2,69 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-11-30 evening (reviewing trading day 2026-11-30 — fourth straight
+dark day for the judge, but the first MEASURED one: D29's menu-only halt
+probe had its first live exercise and worked end to end. Theme: small —
+name the long-leg failure cause in the spread_builder rejection message.)
+
+**The day.** 13 market cycles, zero judged, zero trades, book flat. Every
+cycle skipped on `protections: drawdown` — equity 104.7–105.5k against a
+5-day peak that rolled DOWN through the day (112,598 → 109,656 as the
+11-24/11-25 highs aged out), so the drawdown read shrank from 7.0% to 3.8%
+by the close. At that rate the bench likely lifts Tuesday or Wednesday
+without any recovery, just by peak decay. `sleeve_attribution` on the
+−$898 account day: killswitch −$889 intraday marks (its −$5,715 unrealized
+on IWM/QQQ puts is what keeps equity pinned below peak), premium_buyer
++$584 realized / −$174 marks, credit sleeve exactly $0 everywhere. The
+tape was a quiet drift-up (SPY +0.43%, QQQ +1.11%, vol 0.6–1.0× 20d).
+
+**D29 verification (last session's #1 watch item).** The probe behaved
+exactly as designed on its first live day: every halted cycle journaled
+the drawdown reasoning and ran menu-only screening, 3–4 gate-approved
+candidates per cycle, deduped to 9 unique `halted_entry` rows (SPY/QQQ
+bull puts, GLD bear calls ×4, XLE bull put), breaker waiver engaged, no
+LLM calls, order path untouched. First `halt_window` numbers: net −$7.9 on
+open marks, 5 of 9 positive (+$38.1 vs −$46.0). One day of marks on open
+rows — says nothing yet; the instrument works, that was the deliverable.
+
+**analyze-regret.** Step 2, ablation recent_7d (regime-fair): llm_real
+−$51.71/close (n=7) vs random −$73.45 (n=10) vs shadow −$103.02 (n=53) →
+LLM ≥ random, LLM ≥ rule, ordering healthy; everyone negative — the
+regime is simply hostile and the rule arm trades straight into it. Step 3:
+zero judged decisions today, so zero new regret rows to classify — judge
+unexaminable, no pattern, nothing to tune (the three pending live verdicts
+— FROM_OPEN_PCT citation, reasoner retry, one-row multi-pick — still wait
+for the first judged cycle after the bench lifts).
+
+**Change (observability only, zero behavior delta).** The one recurring
+signal in today's funnel: TLT, XLE and XLF died at `spread_builder` in all
+13 cycles with "N liquid short(s) but no tradeable long leg (illiquid,
+held, or closing)" — a message that POOLS five distinct causes with
+opposite fixes (long-leg illiquidity → liquidity-threshold lab question;
+held-leg/close-order collision → book-coupling question; missing quote →
+feed question). `spread_builder.py` now tallies why each liquid short was
+skipped and emits the counts, e.g. "(3 long leg illiquid, 1 held-leg
+collision)", in both the log line and the journaled failure reason.
+While verifying I confirmed the held/closing sets come from the credit
+sleeve's OWN live rows (`db.get_live_spreads()`, bot.py:558), not broker
+positions — so with the book flat today those sets were empty and the
+killswitch's TLT call is NOT the cause; expect tomorrow's journal to say
+"long leg illiquid" / "missing quote", i.e. the known penny-long TLT
+pattern. Tests: strengthened `test_junk_long_legs_report_reason` to pin
+the named cause and added `test_held_long_leg_collision_reports_reason`;
+suite 381 → 382 green.
+
+**Watch tomorrow.** (1) Whether the bench lifts as the peak decays —
+first judged cycle resolves the three pending verdicts. (2) The now-named
+long-leg cause for TLT/XLE/XLF: if it is "long leg illiquid" for a third
+straight week, that is a well-posed lab hypothesis on
+`LONG_LEG_MAX_SPREAD_PCT` (relax long-leg gate vs min-OI floor) — design
+it from the journaled counts, not tonight. (3) `halt_window` rows as they
+resolve: marks → settled outcomes is the real test of the sleeve-scoped
+halt proposal. **Standing team-only proposals unchanged:** sleeve-scoped
+halts (now collecting data), GLD fill adverse-selection in the executor
+order path, bars-cache refresh past 2026-08-29.
+
 ## 2026-11-27 evening (reviewing trading day 2026-11-27 — half-day session,
 and the sleeve never got a decision: the drawdown halt (equity 4.7–6.0%
 below the 5-day peak 112,598) benched every market cycle while the tape

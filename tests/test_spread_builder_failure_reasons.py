@@ -114,6 +114,34 @@ async def test_junk_long_legs_report_reason():
     assert plan is None
     assert len(reasons) == 1
     assert "no tradeable long leg" in reasons[0]
+    # The message must name the cause, not pool it with held/closing legs —
+    # "long leg illiquid" points at liquidity thresholds (a lab question),
+    # a held-leg collision at another sleeve's position (a team question).
+    assert "1 long leg illiquid" in reasons[0]
+
+
+@pytest.mark.asyncio
+async def test_held_long_leg_collision_reports_reason():
+    # The shared-account pattern: the only viable long leg is a contract some
+    # sleeve is short at the broker, so buying it would be inferred as
+    # buy_to_close and the pair is skipped.
+    contracts, snaps = _chain("TSTK", "call", {
+        105.0: (2.4, 2.6),
+        110.0: (1.0, 1.1),
+    })
+    long_symbol = next(
+        c["symbol"] for c in contracts if float(c["strike_price"]) == 110.0
+    )
+    reasons: list[str] = []
+    plan = await build_spread(ChainMCP(contracts, snaps), "TSTK", "short",
+                              spot_price=100.0, realized_vol=0.30,
+                              held_short_symbols={long_symbol},
+                              failure_reasons=reasons)
+    assert plan is None
+    assert len(reasons) == 1
+    assert "no tradeable long leg" in reasons[0]
+    assert "1 held-leg collision" in reasons[0]
+    assert "illiquid, held, or closing" not in reasons[0]
 
 
 @pytest.mark.asyncio

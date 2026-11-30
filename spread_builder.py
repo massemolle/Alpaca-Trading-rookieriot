@@ -432,6 +432,17 @@ async def _build_for_expiration(
     # candidate's long is already in the snapshot batch.
     short_contract = long_contract = None
     short_mid = long_mid = None
+    # Tally WHY each liquid short was skipped so the all-skipped failure
+    # message can name the dominant cause: "long leg illiquid" points at the
+    # liquidity thresholds, "held-leg collision" at another sleeve's position
+    # on the shared account — opposite fixes, indistinguishable in a pooled
+    # "(illiquid, held, or closing)" message (TLT/XLE/XLF, all 13 halted
+    # cycles of 2026-11-30).
+    long_leg_skips: dict[str, int] = {}
+
+    def _skip(reason: str) -> None:
+        long_leg_skips[reason] = long_leg_skips.get(reason, 0) + 1
+
     for cand, _d in liquid_candidates:
         # Held-leg collision (see build_spread docstring): selling a contract
         # the account is long, or buying one it is short, makes Alpaca infer
@@ -443,6 +454,7 @@ async def _build_for_expiration(
                 "%s short leg %s is a held long leg (broker would infer "
                 "sell_to_close), trying next short", ticker, cand["symbol"],
             )
+            _skip("held-leg collision")
             continue
         if cand["symbol"] in closing_short_symbols:
             logger.info(
@@ -450,10 +462,12 @@ async def _build_for_expiration(
                 "against it is a wash trade at the broker), trying next short",
                 ticker, cand["symbol"],
             )
+            _skip("close order working")
             continue
         cand_strike = float(cand["strike_price"])
         cand_long_strike = snap_long_strike(cand_strike)
         if cand_long_strike is None:
+            _skip("no further-OTM long strike")
             continue
         cand_long = same_exp_by_strike[cand_long_strike]
         if cand_long["symbol"] in held_short_symbols:
@@ -461,6 +475,7 @@ async def _build_for_expiration(
                 "%s long leg %s is a held short leg (broker would infer "
                 "buy_to_close), trying next short", ticker, cand_long["symbol"],
             )
+            _skip("held-leg collision")
             continue
         if cand_long["symbol"] in closing_long_symbols:
             logger.info(
@@ -468,28 +483,35 @@ async def _build_for_expiration(
                 "against it is a wash trade at the broker), trying next short",
                 ticker, cand_long["symbol"],
             )
+            _skip("close order working")
             continue
         cand_long_snap = snap_by_symbol.get(cand_long["symbol"], {})
         if not _passes_liquidity(cand_long, cand_long_snap, max_spread_override=LONG_LEG_MAX_SPREAD_PCT):
             logger.info("%s long leg (%s) fails the liquidity gate, trying next short",
                         ticker, cand_long["symbol"])
+            _skip("long leg illiquid")
             continue
         s_mid = _mid_from_snapshot(snap_by_symbol.get(cand["symbol"], {}))
         l_mid = _mid_from_snapshot(cand_long_snap)
         if s_mid is None or l_mid is None:
             logger.info("Missing quotes for %s %s/%s, trying next short",
                         ticker, cand["symbol"], cand_long["symbol"])
+            _skip("missing quote")
             continue
         short_contract, long_contract = cand, cand_long
         short_mid, long_mid = s_mid, l_mid
         break
 
     if short_contract is None:
-        logger.info("%s: no liquid short with a tradeable long leg this cycle, skipping", ticker)
+        skip_detail = ", ".join(
+            f"{n} {reason}" for reason, n in long_leg_skips.items()
+        ) or "illiquid, held, or closing"
+        logger.info("%s: no liquid short with a tradeable long leg this cycle (%s), skipping",
+                    ticker, skip_detail)
         if failure_reasons is not None:
             failure_reasons.append(
                 f"{chosen_expiration}: {len(liquid_candidates)} liquid short(s) "
-                f"but no tradeable long leg (illiquid, held, or closing)"
+                f"but no tradeable long leg ({skip_detail})"
             )
         return None
 
