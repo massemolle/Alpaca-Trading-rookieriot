@@ -2,6 +2,83 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-12-01 evening (reviewing trading day 2026-12-01 — fifth straight
+dark day: the drawdown bench did NOT lift by peak decay as 11-30 predicted,
+because the killswitch sleeve had its worst realized day (−$3,186) and
+dragged equity down faster than the 5-day peak rolled off. Zero judged
+cycles, zero fills, book flat. Theme: no change tonight — read the two
+instruments (halt probe day 2, named long-leg causes day 1) and let the
+evidence accumulate.)
+
+**The day.** 13 market cycles, all skipped on `protections: drawdown` —
+equity 103.4–104.6k against a 5-day peak that decayed only 109,656 →
+108,897, leaving the read at 3.9–5.1% vs the 3% line all day. The 13:00Z
+and 14:00Z cycles correctly read "market closed". The lift-by-decay
+prediction failed for an attributable reason: `sleeve_attribution` pins
+the account's −$1,836 day on killswitch again — −$3,186 REALIZED (its
+worst booked day of this episode) plus −$1,935 intraday marks on the
+remaining IWM/QQQ/TLT trio, partly offset by premium_buyer (+$306
+realized, +$90 marks). Credit sleeve: $0 everywhere, zero open rows, zero
+shadow rows. The tape rallied broadly (QQQ +1.84%, XLK +2.40%, SPY
++0.96%, XLE +1.46%; TLT −1.94%) on light volume (0.5–0.8× 20d). Health:
+zero ERROR/WARN lines in `bot.log` today.
+
+**D29 halt probe, day 2.** The instrument scaled cleanly: 13 halted
+cycles journaled 4–5 gate-approved candidates each, deduped to 21 new
+`halted_entry` rows. Cumulative probe book: 30 rows, 29 marked, net
+**+$178.45**, 19 of 29 positive, 4 closed_profit / 0 closed_stop — in a
+rallying tape the halt is now visibly foregoing modest profit (mostly
+SPY/QQQ/IWM bull puts marked green). For contrast, the 70 NON-halted menu
+rows from the toxic late-Nov window total −$2,572 (37 stops): the halt
+engaged right after the regime that justified it. Open marks, not fills —
+still an instrument reading, not a verdict on sleeve-scoped halts.
+
+**Long-leg instrumentation, day 1 of counts.** Yesterday's named-cause
+change returned exactly the predicted reading: TLT failed `spread_builder`
+in 6 of 13 cycles, all six naming "long leg illiquid" on all three
+expirations — and it FLICKERS (TLT built candidates in the other 7
+cycles), consistent with the penny-long quote appearing/disappearing.
+XLE failed 13/13 (8 cycles long-leg illiquid on the near expiry; the
+12-14/12-16 chains instead die at "none both OTM and liquid", a different
+cause). XLF failed 12/13 (5 long-leg illiquid; built once, cycle 1156).
+Held-leg collisions: zero, as predicted with the book flat. This is day 1
+of the tally toward the `LONG_LEG_MAX_SPREAD_PCT` lab hypothesis — per
+the 11-30 plan it gets designed from these counts after they repeat,
+not tonight; note the lab cannot test leg-level option liquidity from
+the stale bars cache anyway, so the design will need the journaled
+counts as its dataset.
+
+**analyze-regret.** Step 2, ablation recent_7d (regime-fair): shadow
+−$36.42/close (n=25) vs random −$42.21 (n=7) vs llm_real −$42.40 (n=5) —
+the ordering FLIPPED vs yesterday's window (LLM was best at −$51.71),
+but with n=5/7 the windowed arms are pure composition noise as old closes
+age out; all-time ordering is unchanged and healthy: rule −$19.9 < LLM
+−$27.25 (≈−$23.6 adjusting for the $349 unbooked-expiry ceiling) < random
+−$37.98. No judge signal either way. Step 3: zero judged decisions — all
+21 of today's menu rows are `halt_window`, which price the halt, not the
+judge. Zero classifiable regret rows, no pattern, nothing to tune. The
+three pending live verdicts (FROM_OPEN_PCT citation, reasoner retry,
+one-row multi-pick) still wait for the first judged cycle.
+
+**Changes: none.** Fifth consecutive day with no decisions and no fills;
+both instruments are young and on their planned accumulation tracks; the
+only windowed ablation movement is noise at n=5. Touching the reasoner,
+the builder, or any threshold tonight would be a change without evidence.
+
+**Watch tomorrow.** (1) Bench arithmetic: halt lifts when equity >
+0.97 × 5-day peak. Today that needed 105,630 vs equity ~103.5k. If the
+108,897 high ages out and yesterday's 105,370 close becomes the window
+max, the threshold falls to ~102,209 — equity already clears that, so the
+bench lifts midweek *unless killswitch keeps realizing losses at today's
+rate*. First judged cycle resolves the three pending verdicts — read it
+carefully. (2) Long-leg counts, day 2: same per-ticker tally; if TLT's
+flicker and XLE/XLF's split causes repeat, the lab-hypothesis design can
+start from two days of counts plus last week's unnamed failures.
+(3) `halt_window` marks → settled outcomes as the 12-10/12-11 expiries
+approach. **Standing team-only proposals unchanged:** sleeve-scoped halts
+(probe now +$178 on marks — data accumulating), GLD fill adverse-selection
+in the executor order path, bars-cache refresh past 2026-08-29.
+
 ## 2026-11-30 evening (reviewing trading day 2026-11-30 — fourth straight
 dark day for the judge, but the first MEASURED one: D29's menu-only halt
 probe had its first live exercise and worked end to end. Theme: small —
