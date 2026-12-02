@@ -470,12 +470,20 @@ def _book_context_facts(
     as_of: str,
     open_spread_counts: dict[str, int],
     existing_exposure: dict[str, float],
+    open_live_details: dict[str, list[dict]] | None = None,
+    plan=None,
 ) -> list[dict]:
     # Book-state facts for the judge (2026-09-02): six identical QQQ 725/730
     # spreads were stacked in one day, each cycle's reasoning claiming budget
     # restraint — the judge cannot weigh exposure it never sees. Values come
     # from the same broker-reconciled DB read the risk gate uses.
-    return [
+    # Strike-level detail added 2026-12-02: with counts alone the judge twice
+    # "deliberately added" to a held name (cycles 1171, 1173) without any way
+    # to see the add was the SAME strikes and expiration — one short strike
+    # taken twice, whose stops cascade together (PLAN D25), not a diversified
+    # add. OPEN_POSITIONS lists what is held; DUPLICATE_OF_HELD compares the
+    # cycle's own candidate plan against it.
+    facts = [
         {"fact_id": f"{tkr}_OPEN_SPREADS", "value": open_spread_counts.get(tkr, 0),
          "as_of": as_of, "source": "db.open_spreads", "quality": "computed",
          "derivation": "count of live spreads on this underlying (open, or with an entry/close order still in flight)"},
@@ -483,6 +491,30 @@ def _book_context_facts(
          "as_of": as_of, "source": "db.open_spreads", "quality": "computed",
          "derivation": "sum of max_loss x contracts across those live spreads, in $"},
     ]
+    details = (open_live_details or {}).get(tkr, [])
+    if details:
+        described = "; ".join(
+            f"{d['direction']} {d['short_strike']:g}/{d['long_strike']:g} exp {d['expiration']}"
+            + (f" x{d['contracts']}" if int(d.get("contracts") or 1) > 1 else "")
+            for d in details
+        )
+        facts.append(
+            {"fact_id": f"{tkr}_OPEN_POSITIONS", "value": described,
+             "as_of": as_of, "source": "db.open_spreads", "quality": "computed",
+             "derivation": "each live spread on this underlying as 'direction short/long exp YYYY-MM-DD', 'xN' when more than 1 contract"})
+        if plan is not None:
+            duplicate = any(
+                d["direction"] == plan.direction
+                and abs(d["short_strike"] - float(plan.short_strike)) < 1e-6
+                and abs(d["long_strike"] - float(plan.long_strike)) < 1e-6
+                and d["expiration"] == plan.expiration.isoformat()
+                for d in details
+            )
+            facts.append(
+                {"fact_id": f"{tkr}_DUPLICATE_OF_HELD", "value": duplicate,
+                 "as_of": as_of, "source": "db.open_spreads", "quality": "computed",
+                 "derivation": "true when this cycle's candidate has exactly the held spread's direction, strikes and expiration"})
+    return facts
 
 
 async def find_candidates(
@@ -520,6 +552,7 @@ async def find_candidates(
     cluster_exposure: dict[str, float] = {}
     open_spread_counts: dict[str, int] = {}
     open_direction_counts: dict[tuple[str, str], int] = {}
+    open_live_details: dict[str, list[dict]] = {}
     # Live rows, not just status='open': a spread whose close order is still
     # resting (pending_close) is risk the account carries RIGHT NOW. On
     # 2026-09-25 two such rows vanished from these dicts all afternoon — the
@@ -531,6 +564,13 @@ async def find_candidates(
         max_loss_total = float(s.get("max_loss", 0)) * n
         existing_exposure[underlying] = existing_exposure.get(underlying, 0) + max_loss_total
         open_spread_counts[underlying] = open_spread_counts.get(underlying, 0) + 1
+        open_live_details.setdefault(underlying, []).append({
+            "direction": s.get("direction") or "",
+            "short_strike": float(s.get("short_strike") or 0),
+            "long_strike": float(s.get("long_strike") or 0),
+            "expiration": str(s.get("expiration") or ""),
+            "contracts": n,
+        })
         dir_key = (underlying, s.get("direction") or "")
         open_direction_counts[dir_key] = open_direction_counts.get(dir_key, 0) + 1
         cluster = correlation_clusters.cluster_for(underlying)
@@ -712,7 +752,10 @@ async def find_candidates(
                  "source": "alpaca_stock_quote+daily_bars", "quality": "computed",
                  "derivation": "(spot mid / today's session open - 1) x 100; "
                                "present only once today's daily bar prints on the feed"})
-        facts += _book_context_facts(tkr, as_of, open_spread_counts, existing_exposure)
+        facts += _book_context_facts(
+            tkr, as_of, open_spread_counts, existing_exposure,
+            open_live_details, plan,
+        )
         candidates.append({
             "ticker": sig.ticker,
             "direction": sig.direction,

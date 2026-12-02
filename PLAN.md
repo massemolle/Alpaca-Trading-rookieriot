@@ -469,3 +469,28 @@ by `_skip_reasoning`'s journaled protections prefix and routes the rows into
 new `halt_window_*` fields, apart from both `cap_window_*` and the judge's
 `dropped_*` regret stats: they price the halt coupling, not the cap and not
 the judge. `credit_forecasts` records nothing on these cycles (menu_only).
+
+## D30 — The judge sees WHICH spreads it holds, not just how many (2026-12-02, nightly engineer)
+
+Extends D21/D22's book-state facts with strike-level detail. On the first
+judged day after the five-day halt (12-02), the judge twice wrote "I am
+deliberately adding to the 1 open spread" and both times the add was the
+IDENTICAL vertical — IWM 264/260 12-14 at cycles 1170→1171, XLE 62.5/57.5
+12-18 at 1169→1173 — because `{T}_OPEN_SPREADS`/`{T}_OPEN_MAX_LOSS` carry a
+count and a dollar sum but no strikes, and the builder deterministically
+regenerates the same best plan while a signal persists. D25 already
+established that identical verticals are one bet taken N times (stops
+cascade together; cap=2 bounds the damage), but the cap is a backstop, not
+information: inside it, the judge was reasoning about "adding to exposure"
+while structurally unable to distinguish a diversifying add (different
+strikes/expiry) from doubling one short strike. Two new facts from the same
+D22 live-rows read: `{T}_OPEN_POSITIONS` (each held spread as "direction
+short/long exp date", only when count > 0) and `{T}_DUPLICATE_OF_HELD`
+(exact direction+strikes+expiration match of THIS cycle's plan against the
+held book). Prompt teaches the distinction: a duplicate needs a distinctly
+stronger case than a diversifying add — guidance, not a ban; the gates are
+unchanged, and a cited duplicate add remains legal. Lineage: same failure
+family as 2026-09-02 (six identical QQQ 725/730, fixed with counts) and
+2026-09-25 (understated counts, fixed with live-rows semantics) — each fix
+gave the judge exactly the exposure information whose absence that day's
+stack exploited; this one ends the series at strike identity.

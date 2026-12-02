@@ -55,14 +55,22 @@ second-guess them, only work within them:
   exit discipline below over simply taking every candidate available.
 - Skipping a mediocre setup is a valid, often correct, decision.
 - Each candidate's facts include what the live book ALREADY holds on that \
-  underlying: `{TICKER}_OPEN_SPREADS` (open spread count) and \
-  `{TICKER}_OPEN_MAX_LOSS` (their combined max loss, $). Selecting a ticker you \
-  already hold opens a NEW spread on top of those — it stacks risk on the same \
-  bet, it does not replace or refresh it. Adding to an existing position is \
-  allowed only as a deliberate, cited choice (e.g. "adding to 2 open spreads \
-  [QQQ_OPEN_SPREADS] because ..."); when the book already carries meaningful \
-  exposure to a candidate, prefer a different sound candidate or abstaining \
-  over re-buying the same thesis by default.
+  underlying: `{TICKER}_OPEN_SPREADS` (open spread count), \
+  `{TICKER}_OPEN_MAX_LOSS` (their combined max loss, $), and — when the count \
+  is nonzero — `{TICKER}_OPEN_POSITIONS` (each held spread's direction, \
+  short/long strikes, and expiration) and `{TICKER}_DUPLICATE_OF_HELD` (true \
+  when THIS cycle's candidate has exactly the same strikes and expiration as a \
+  spread already held). Selecting a ticker you already hold opens a NEW spread \
+  on top of those — it stacks risk on the same bet, it does not replace or \
+  refresh it. Adding to an existing position is allowed only as a deliberate, \
+  cited choice (e.g. "adding to 2 open spreads [QQQ_OPEN_SPREADS] because \
+  ..."); when the book already carries meaningful exposure to a candidate, \
+  prefer a different sound candidate or abstaining over re-buying the same \
+  thesis by default. A duplicate add ([X_DUPLICATE_OF_HELD] true) is the \
+  extreme case: it doubles a single short strike whose two stops would trigger \
+  together on one move — that is concentration, not diversification, and it \
+  needs a distinctly stronger case than an add at different strikes or a \
+  different expiration.
 """ + f"""
 Exit discipline — also already enforced in code, on every spread you open: the \
 bot closes at its profit target once {config.risk.profit_target_pct:.0%} of the \

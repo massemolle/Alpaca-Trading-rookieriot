@@ -2,7 +2,103 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
-## 2026-12-01 evening (reviewing trading day 2026-12-01 — fifth straight
+## 2026-12-02 evening (reviewing trading day 2026-12-02 — the bench LIFTED:
+first judged cycles since 11-24. 11 judged cycles, 6 opens, 4 abstains, and
+the day's signature flaw: both "deliberate adds" were strike-identical
+duplicates the judge could not see. Theme: D30 — give the judge the held
+strikes, not just the count.)
+
+**The day.** The drawdown bench lifted mid-morning exactly as the 11-30
+arithmetic predicted (5-day peak aged out; equity ~103k cleared the
+fallen threshold): cycles 1161–1165 still skipped on `protections:
+drawdown` (1165 ran the D29 probe, +1 halted row), then 1166–1176 were
+judged — the first since 11-24. The judge opened 6 spreads across SPY,
+QQQ, IWM ×3, XLE ×2 (ids 114–120) and abstained 4 times late, every
+abstention an anti-stacking argument on already-held SPY/QQQ. Tape:
+quiet-mixed (SPY −0.04%, QQQ −0.59%, IWM +0.51%, XLE +0.82%, GLD +1.42%)
+on very light volume (0.38–0.84× 20d). Sleeve P&L: credit_bot −$3
+realized (one same-day stop), −$41 marks on the 4 live spreads — a
+rounding error next to killswitch (−$2,895 realized, the account's
+−$1,147 day). Zero reasoner errors; reconciliation OK all day.
+
+**Three pending verdicts from 11-27/11-30, settled.** (1) One-row
+multi-pick: cycle 1166 selected BOTH SPY and IWM from one slate — both
+executed cleanly, so the multi-pick path works; the IWM half stopped
+same-day (below). (2) Reasoner retry and FROM_OPEN_PCT: no malformed
+responses, FROM_OPEN cited correctly where present — nothing to flag.
+(3) D29 probe in a judged regime: probe stops attributing once the judge
+is live; cumulative probe book stands +$178 on 30 rows and now just ages.
+
+**The duplicate-stack pattern (tonight's theme, → D30).** Cycle 1171:
+"This is a deliberate add on top of the 1 IWM spread already open
+[IWM_OPEN_SPREADS]" — the add was IWM 264/260 exp 12-14, the IDENTICAL
+vertical cycle 1170 had opened 30 minutes earlier (that entry order still
+resting). Cycle 1173: "I am deliberately adding to the 1 open XLE spread
+[XLE_OPEN_SPREADS...] because it is genuinely my best-aligned setup" —
+the add was XLE 62.5/57.5 exp 12-18, identical to cycle 1169's open. The
+judge's anti-stacking doctrine is applied constantly and well (1168,
+1169, 1170, 1175, 1176 all cite OPEN_SPREADS to skip or prefer fresh
+names) — but the facts carry only a count and a dollar sum, so a
+"deliberate add" cannot be distinguished from doubling one short strike,
+which D25 showed is one bet taken twice with cascading stops. Same
+failure family as 09-02 (six identical QQQ stacks → counts added) and
+09-25 (understated counts → live-rows semantics): each fix supplied the
+exposure information whose absence that day's stack exploited. Change:
+`_book_context_facts` now emits `{T}_OPEN_POSITIONS` (each held spread as
+"direction short/long exp date", when count > 0) and
+`{T}_DUPLICATE_OF_HELD` (exact match of this cycle's plan vs the held
+book), and the prompt's book-state bullet teaches that a duplicate add is
+concentration needing a distinctly stronger case — guidance, not a ban;
+gates untouched. Tests: `test_book_context_facts.py` extended (387 pass).
+**Falsifiable prediction:** tomorrow, any cycle whose candidate duplicates
+a held spread either abstains on that ticker or explicitly cites
+[X_DUPLICATE_OF_HELD] in its add case; duplicate opens without that
+citation = the change failed. Secondary: abstention rate on held names
+should not fall.
+
+**Regret classification (analyze-regret).** Ablation: all-time ordering
+unchanged (rule −$19.9/close > LLM −$27.0 > random −$37.7); recent_7d has
+all three arms within $3 of each other at n=5–23 — no judge crisis.
+Today's dropped-profitable rows are all class (a), reasoning sound:
+the 1166 QQQ skip (+$10.5 mark) cited the tape running −0.98% against
+and 47% realized vol — a reasoned haircut, not a misread; the late
+SPY/QQQ abstains (+$3.5 mark) are the anti-stacking rule working as
+written. No class-(b) fact misuse today. The one class-(c) item is the
+duplicate-fact gap above (2 decisions today + the 09-02 precedent → ≥2
+days, pattern confirmed, pipeline/facts side — fixed tonight as D30).
+
+**The $1-wide off-width spread (watch, no change).** Cycle 1166's second
+pick was IWM 261/260 — a $1-wide "off-width last resort" plan ($5 credit
+vs $94.5 max loss) that noise-stopped the same day (−$3 real, −$6.5
+menu): with stop = 1x credit, a $5 credit puts the stop inside one tick
+of bid-ask drift. One live occurrence (plus the GLD 09-09 precedent in
+`spread_builder.py`'s comments) is not yet a pattern, and the lab's stale
+bars can't model leg liquidity — logging it as the thing to count: if
+off-width plans keep reaching the judge and stopping on noise, the fix is
+a minimum-absolute-credit floor (a tightening) on off-width plans in the
+builder, worth a D-entry of its own.
+
+**Long-leg instrumentation, day 2 of counts.** Pattern holds and
+sharpens: XLF 0 builds in 2 days (11/11 cycles failed today: long-leg
+illiquid near expiry, no-OTM-liquid further out), TLT flickering (6
+long-leg failures, built the other cycles — judged and skipped on merits
+at 1171), XLE builds only at 12-18 (12-14/12-16 failed all day). GLD and
+XLK were trend-blocked all day (bearish EMA50<EMA200 + ADX>30), so the
+universe effectively judged was SPY/QQQ/IWM/XLE±TLT. Day 3 should decide
+whether the `LONG_LEG_MAX_SPREAD_PCT` hypothesis gets a written proposal;
+it cannot be lab-tested (no leg-level quotes in the cache) and relaxing a
+liquidity screen needs the human's sign-off anyway.
+
+**Watch tomorrow.** (1) The falsifiable D30 prediction above. (2) Spread
+id 118's entry order (IWM 264/260, resting since 17:31Z) — if it neither
+fills nor cancels by mid-session, the executor's resting-entry lifecycle
+deserves a proposal (executor is out of my scope); id 115's profit-target
+close (SPY 690/685, `pending_close`) should confirm as the first
+profit-booked fill since the halt. (3) First settlements of halt-window
+menu marks as 12-10/12-11 expiries approach. **Proposals (not touchable
+here):** unchanged — sleeve-scoped halt (team), GLD fill adverse
+selection, bars-cache refresh; new: resting-entry order timeout in
+`executor_mcp.py`.
 dark day: the drawdown bench did NOT lift by peak decay as 11-30 predicted,
 because the killswitch sleeve had its worst realized day (−$3,186) and
 dragged equity down faster than the 5-day peak rolled off. Zero judged
