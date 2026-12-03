@@ -2,6 +2,75 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-12-03 evening (reviewing trading day 2026-12-03 — D30's day 1: the
+duplicate stops cascaded exactly as predicted, the judge used the new facts
+correctly all day, and the one defect was ours, not the judge's: the
+rhetoric auditor false-blocked a verbatim quote of the new string-valued
+fact. Theme: teach the auditor string-valued facts.)
+
+**The day.** Gap-down open (SPY −0.77%, XLF −1.91%, XLE −1.31%) on light
+volume; the 14:30Z exit sweep stopped three positions — and they were
+exactly the 12-02 duplicates D30 was built against: both XLE 62.5/57.5
+(ids 117+120, −$202 together, one short strike taken twice whose stops
+triggered together) and the duplicate IWM 264/260 (id 119, −$24). That is
+the D25 cascade priced in dollars, one day after the facts to see it were
+added. credit_bot realized −$226 on the day; the account's −$393 was
+mostly killswitch (−$324 intraday marks; its −$2,358 open draw still
+holds equity ~3% under the 105,450 5-day peak, so the drawdown bench plus
+a 4-stop stop_streak gated the open and the 20:30Z close — shared-account
+coupling per D29, not this sleeve's doing). In between, 8 judged cycles:
+two IWM opens (1186's 260/255, order id 121 — still PENDING unfilled at
+EOD; 1187's 261/256, id 122, filled) and five reasoned abstains refusing
+to stack a third correlated bull_put onto held QQQ 615/610 + SPY 690/685.
+
+**D30 prediction: held.** 1187's add explicitly cited
+`[IWM_DUPLICATE_OF_HELD]` ("different strikes, not a duplicate"); every
+abstain cited `OPEN_POSITIONS`; no duplicate was opened, cited or not.
+
+**Regret & ablation.** All of today's dropped-profitable menu rows are
+open marks of $1.5–$5 on the very stacks the judge refused — class (a),
+reasoning sound, no pattern. Ablation ordering unchanged (rule −$19.9/close
+> LLM −$28.4 all-time, or ≈−$23.8 crediting llm_real's $349 unbooked expiry
+credits; 7-day windows too thin to rank at 3–12 closes).
+
+**The defect and the change.** Cycle 1188: the judge picked a QQQ add with
+sound, fully-cited reasoning — and was zeroed by `[RHETORIC AUDIT BLOCKED:
+misquotes [QQQ_OPEN_SPREADS]: says 610.0, fact is 1.0]`. Cause is
+mechanical: D30's `OPEN_POSITIONS` is the first STRING-valued fact
+("bull_put 615/610 exp 2026-12-14"), and the double-tagged quote "615/610
+[QQQ_OPEN_POSITIONS][QQQ_OPEN_SPREADS]" pairs positionally, checking the
+strike 610 against the count 1.0. The number is a verbatim quote of
+evidence the judge was handed — the fifth member of the auditor's
+documented false-block family (c449 positional pairs, c552 clause tags,
+c601 derived ratios, c1028 percent units), each fixed from a single
+deterministic incident, so the ≥3-decision pattern bar for judge/pipeline
+changes doesn't apply. Fix in `rhetoric.py`: a quoted number that appears
+inside a string fact cited in the SAME citation group is a quote of that
+fact, rescued in both the positional and lone-number-multi-tag branches.
+Numeric-only groups stay strict (swapped pairs still flag), a number in
+neither the numeric fact nor the string still flags, and the rescue is
+scoped to the group (string facts cited elsewhere rescue nothing). Four
+tests added in `tests/test_premium_buyer.py` (391 pass). Not a loosening:
+the auditor verifies citations; it was never a stacking gate, and the
+anti-stack logic lives in the prompt (D30) where it worked all day.
+
+**Watch tomorrow.** (1) Spread id 121 (IWM 260/255) has rested pending
+since 17:01Z — #118 did the same on 12-01 and expired-rejected; a second
+expiry makes the executor's resting-entry lifecycle a standing problem →
+proposal below. (2) Near-duplicate gap: 1186/1187 picked IWM 260/255 then
+261/256 — a 1-point-shifted stack that `DUPLICATE_OF_HELD`'s exact match
+calls false. Harmless today (121 never filled); if a filled near-dup pair
+ever stops together, widen the fact to near-match (short strike within
+half-width) — that's information, not a gate change. (3) Expect zero
+RHETORIC AUDIT BLOCKED lines on book-fact quotes; a new block citing
+`OPEN_POSITIONS` means the rescue missed a citation shape. (4) Off-width
+minimum-credit floor: no new occurrences today; keep watching.
+
+**Proposals (not allowed to touch).** Executor resting-entry lifecycle:
+entries that rest unfilled past N cycles should be repriced or cancelled
+deliberately instead of dying by broker expiry two days later (`executor_mcp.py`
+order paths — human review needed; second occurrence in three sessions).
+
 ## 2026-12-02 evening (reviewing trading day 2026-12-02 — the bench LIFTED:
 first judged cycles since 11-24. 11 judged cycles, 6 opens, 4 abstains, and
 the day's signature flaw: both "deliberate adds" were strike-identical

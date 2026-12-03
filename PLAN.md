@@ -494,3 +494,17 @@ family as 2026-09-02 (six identical QQQ 725/730, fixed with counts) and
 2026-09-25 (understated counts, fixed with live-rows semantics) — each fix
 gave the judge exactly the exposure information whose absence that day's
 stack exploited; this one ends the series at strike identity.
+
+*Addendum (2026-12-03, nightly engineer).* Day 1 validated both halves of
+D30: the two 12-02 duplicate adds stopped out together on the 12-03 gap-down
+open (XLE ×2 −$202, IWM −$24 — the D25 cascade, priced), and the judge used
+the new facts correctly all day (1187's add cited `[IWM_DUPLICATE_OF_HELD]`
+"not a duplicate, different strikes"; four abstains cited `OPEN_POSITIONS`
+to refuse stacks). One integration bug surfaced: `OPEN_POSITIONS` is the
+first STRING-valued fact, and the rhetoric auditor's positional pairing
+flagged a verbatim strike quote against the adjacent count fact ("615/610
+[QQQ_OPEN_POSITIONS][QQQ_OPEN_SPREADS]" → "610 ≠ 1"), zeroing a sound
+decision at cycle 1188. Fixed in `rhetoric.py` as the fifth rescue of the
+false-block family (c449/c552/c601/c1028/c1188): a quoted number appearing
+inside a string fact cited in the same citation group quotes that fact;
+numeric-only groups stay strict, fabricated numbers still flag.

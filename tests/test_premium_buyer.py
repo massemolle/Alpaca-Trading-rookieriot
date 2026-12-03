@@ -216,6 +216,47 @@ def test_rhetoric_percent_rescue_leaves_positional_pairs_strict():
     assert len(flags) == 2 and all("misquotes" in f for f in flags)
 
 
+# String-valued facts (c1188 2026-12-03 false block): D30's OPEN_POSITIONS
+# facts carry strikes INSIDE a string value. A strike pair double-tagged with
+# the string fact and the adjacent count fact ("615/610 [QQQ_OPEN_POSITIONS]
+# [QQQ_OPEN_SPREADS]") pairs positionally and flagged 610 against the count —
+# a verbatim quote of handed evidence, not fabrication. Numbers appearing in
+# a string fact cited in the SAME group are rescued; numeric-only groups and
+# numbers absent from the string stay strict.
+
+def _qqq_book_cands():
+    return [{"ticker": "QQQ", "facts": [
+        {"fact_id": "QQQ_OPEN_POSITIONS", "value": "bull_put 615/610 exp 2026-12-14"},
+        {"fact_id": "QQQ_OPEN_SPREADS", "value": 1},
+    ]}]
+
+
+def test_rhetoric_string_fact_strike_pair_double_tag_not_flagged():
+    # Verbatim c1188 fragment that produced the false block.
+    text = "a deliberate add on top of the held bull_put 615/610 [QQQ_OPEN_POSITIONS][QQQ_OPEN_SPREADS]"
+    assert rhetoric.audit_values(_qqq_book_cands(), text) == []
+
+
+def test_rhetoric_string_fact_lone_number_multi_tag_not_flagged():
+    text = "short strike 610 [QQQ_OPEN_POSITIONS, QQQ_OPEN_SPREADS] already held"
+    assert rhetoric.audit_values(_qqq_book_cands(), text) == []
+
+
+def test_rhetoric_string_fact_rescue_keeps_count_strict():
+    # A number in NEITHER the numeric fact nor the string value still flags.
+    flags = rhetoric.audit_values(
+        _qqq_book_cands(), "615/3 [QQQ_OPEN_POSITIONS][QQQ_OPEN_SPREADS]")
+    assert flags and "misquotes [QQQ_OPEN_SPREADS]" in flags[0]
+
+
+def test_rhetoric_string_fact_rescue_scoped_to_group():
+    # The string fact must be cited IN the group — its numbers rescue nothing
+    # when only the numeric fact is tagged.
+    flags = rhetoric.audit_values(
+        _qqq_book_cands(), "the book holds 610 [QQQ_OPEN_SPREADS] spreads")
+    assert flags and "misquotes [QQQ_OPEN_SPREADS]" in flags[0]
+
+
 def test_alignment_blocks_self_contradiction():
     flags = rhetoric.audit_alignment([{"ticker": "SPY", "p_move": 0.40}], min_p=0.55)
     assert flags and "contradicts belief" in flags[0]

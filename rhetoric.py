@@ -77,6 +77,22 @@ def audit_values(candidates: list[dict], reasoning: str, tolerance: float = 0.05
                 known[fid] = float(facts[fid])
             except (TypeError, ValueError):
                 pass  # non-numeric fact — nothing to compare
+        # String-valued facts (c1188 2026-12-03 false block): OPEN_POSITIONS-
+        # style facts carry their numbers INSIDE a string value ("bull_put
+        # 615/610 exp 2026-12-14"). "615/610 [X_OPEN_POSITIONS][X_OPEN_SPREADS]"
+        # pairs positionally and flagged the strike 610 against the count fact —
+        # but 610 is a verbatim quote of the string fact's content. A quoted
+        # number appearing in a string fact cited in the SAME group quotes that
+        # fact; groups citing only numeric facts stay strict.
+        embedded = [
+            float(s.replace("$", "").replace(",", ""))
+            for fid in tags
+            if fid in facts and fid not in known and facts[fid] is not None
+            for s in _NUM_RE.findall(str(facts[fid]))
+        ]
+
+        def quotes_string_fact(quoted: float) -> bool:
+            return any(close(quoted, e) for e in embedded)
         if len(nums) == len(tags):
             for quoted, fid in zip(nums, tags):
                 if fid in known and not (
@@ -89,6 +105,8 @@ def audit_values(candidates: list[dict], reasoning: str, tolerance: float = 0.05
                     if len(nums) == 1 and _clause_quotes_fact(
                         reasoning, m.start(), known[fid], close
                     ):
+                        continue
+                    if quotes_string_fact(quoted):
                         continue
                     flags.append(f"misquotes [{fid}]: says {quoted}, fact is {known[fid]}")
         elif len(nums) == 1 and known:
@@ -104,7 +122,7 @@ def audit_values(candidates: list[dict], reasoning: str, tolerance: float = 0.05
                 for j, b in enumerate(vals):
                     if i != j and abs(b) > 1e-9:
                         derived += [a / b, 100.0 * a / b]
-            if not any(matches(nums[0], v) for v in vals + derived):
+            if not any(matches(nums[0], v) for v in vals + derived) and not quotes_string_fact(nums[0]):
                 flags.append(
                     f"misquotes [{', '.join(tags)}]: says {nums[0]}, facts are "
                     + ", ".join(str(known[t]) for t in tags if t in known)
