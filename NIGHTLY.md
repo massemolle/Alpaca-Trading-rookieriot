@@ -2,6 +2,86 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-12-04 evening (reviewing trading day 2026-12-04 — fully halted day,
+zero judged cycles; the halt priced NEGATIVE regret into a −2.6% QQQ tape.
+Theme: no change tonight — thin evidence, documented and banked.)
+
+**The day.** Risk-off tape (QQQ −2.61% with a −1.69% gap, XLK −3.78%,
+SPY −1.47%; GLD +1.22%, TLT +0.79%) on light volume. Every one of the 9
+market-hours cycles (1198–1210) skipped on `protections: drawdown` —
+equity 100.1–100.6k sat 4.6–5.1% below the 5-day peak 105,450 (max 3%),
+so the judge never saw a slate all day. The halt is once again
+shared-account coupling (D29), not this sleeve's doing: of the account's
+−$2,203 day, killswitch is −$1,277 intraday marks (−$3,475 open draw) and
+premium_buyer −$697 (−$569.50 realized); credit_bot's share is −$100
+(−$83 realized + −$17 marks). The −$83 realized is the 15:00Z exit sweep
+stopping QQQ 615/610 (id 116, −$73) and SPY 690/685 (id 115, −$10) into
+the gap — the exits-stay-active path doing exactly its job; the book ends
+the day holding only IWM 261/256 (id 122, −$17 marks).
+
+**The halt priced itself, and it was worth paying.** D29's menu-only
+screening kept running: 12 halted-entry rows today, all bull_puts
+(pipeline kept emitting MACD-z-bullish longs into the falling tape), and
+their marks are almost uniformly negative — three same-day virtual stops
+(SPY 700/695 −$32, QQQ 616/610 −$34.50, SPY 697/692 −$27.50) against a
+single +$6 winner. Cumulatively the halt window now stands at −$1,465
+across 50 rows (19 positive, +$346). The standing complaint that the
+killswitch-driven bench unfairly cages this sleeve remains true as
+attribution — but in dollars, the cage has been net-protective, and today
+it blocked exactly the wrong-way candidates. No case tonight for the
+(team-only, loosening) sleeve-scoped halt.
+
+**Regret & ablation: nothing new to learn.** Zero judged cycles → zero
+new judge evidence; tonight's analyze-regret is a book-keeping pass. All
+6 dropped-profitable rows (+$141.50 total) are from cycles 1028–1068
+(late Nov): 1029/1064/1068 are class (a) — sound anti-stack or
+fat-credit-near-money-plus-oversold-RSI reasoning, outcomes lucky — and
+1028 (SPY +$27) was the rhetoric auditor's percent-units false block,
+infrastructure already fixed in that incident family, not a judge error.
+No pattern; no module owns a fix tonight. Ablation ordering unchanged:
+all-time rule −$20.12/close > LLM −$28.69 (≈−$25.3 crediting the $349
+unbooked expiry credits) > random −$38.06. The LLM's recent_7d −$49.14/
+close (n=7) is dominated by the 12-03 duplicate-stop cascade D30 was
+built to prevent plus today's two gap stops — it measures the pre-D30
+book, not the post-D30 judge, which still has not had a judged day.
+
+**Yesterday's watch items.** (1) Spread id 121 (IWM 260/255): the gate
+log confirms `Pending #121 rejected (expired)` — the second broker
+expiry-death of a resting entry (#118 on 12-01, #121 now). The executor
+resting-entry lifecycle proposal below is hereby a standing defect, not a
+watch. (2) Rhetoric-rescue prediction (zero false blocks on book-fact
+quotes): untestable today — no judged cycles, no reasoner output; carries
+forward unchanged. (3) Near-duplicate gap: the only brush today was
+menu-row IWM 258/253 (cycle 1201) vs held 261/256 — virtual, halted, no
+new evidence; the widen-to-near-match trigger (a filled near-dup pair
+stopping together) has still never fired. (4) Off-width credit floor: no
+occurrences.
+
+**Change tonight: none.** The charter respects "no change" on thin
+evidence, and tonight is the canonical case: the component I'd most want
+to validate (D30 + the rhetoric rescue) needs judged cycles that didn't
+happen. One day of wrong-way bullish candidates into a down tape is
+noise under the ≥3-decision/≥2-day bar — logged as a watch instead.
+
+**Watch tomorrow.** (1) Bench arithmetic: the 105,450 peak should age out
+of the 5-day window within a session or two; the window peak then falls
+to ~102.5k, and today's ~100.1–100.6k equity is within 3% of that — so
+expect the bench to lift on any flat-to-up day. When it lifts, the first
+judged cycles test both D30 and the rhetoric rescue at once. (2) If the
+pipeline again emits only bullish candidates into a ≥1.5% down day
+(MACD z-score reading the prior bounce), that's day 2 of a class (c)
+candidate-quality pattern — the lab hypothesis would be a day-move
+counter-signal haircut in `signals/` scoring, tested via
+`run-lab-experiment` before any live edit. (3) IWM 261/256 (id 122) is
+the lone live spread, 10 DTE, −$17 marks — nothing to do, just the next
+exit-sweep customer if IWM follows the tape down.
+
+**Proposals (not allowed to touch).** Executor resting-entry lifecycle,
+escalated: entries resting unfilled should be repriced or cancelled after
+N cycles instead of dying by broker expiry-reject days later — two
+confirmed deaths (#118, #121) in four sessions (`executor_mcp.py` order
+paths; human review needed).
+
 ## 2026-12-03 evening (reviewing trading day 2026-12-03 — D30's day 1: the
 duplicate stops cascaded exactly as predicted, the judge used the new facts
 correctly all day, and the one defect was ours, not the judge's: the
