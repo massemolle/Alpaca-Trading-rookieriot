@@ -188,6 +188,24 @@ def in_contest_close_window(
     return False, None
 
 
+def contest_deadline_passed(now_utc: datetime | None = None) -> bool:
+    """True strictly from the contest deadline onward — the PERMANENT half of
+    in_contest_close_window's latch, split out for journal truthfulness only.
+
+    2026-12-07 evidence: CONTEST_END_UTC (extended to 2026-12-06T17:58Z on
+    09-07) expired over the weekend. Every market-hours cycle was already
+    drawdown-halted, so the journals named the halt and nothing named the
+    latch — the operator would have read "entries resume when equity
+    recovers" when in fact entries were off permanently until the deadline
+    moves, and the D29 halt probe was dark too (its guard requires
+    `not close_window`). This predicate lets bot._skip_reasoning rank the
+    expired deadline as an operator alarm. It gates nothing: entry/exit
+    behavior stays on in_contest_close_window / should_force_close.
+    """
+    now_utc = now_utc or datetime.now(timezone.utc)
+    return now_utc >= datetime.fromisoformat(config.risk.contest_end_utc)
+
+
 def should_force_close(
     *,
     expiration: date,

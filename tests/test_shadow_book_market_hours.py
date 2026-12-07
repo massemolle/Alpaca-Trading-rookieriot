@@ -20,11 +20,14 @@ Pinned here:
 """
 from __future__ import annotations
 
+import dataclasses
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
 import executor_mcp
+import risk_gate
 import shadow_book
 
 
@@ -42,6 +45,19 @@ def _row(**over) -> dict:
 
 
 def _wire(monkeypatch, *, rows, mark, two_sided):
+    # Pin the contest deadline out of reach — the 2026-10-04 lesson from
+    # test_live_book_truth, relearned here on 2026-12-07 when CONTEST_END_UTC
+    # expired and should_force_close's latched trigger 2 turned every stop
+    # into closed_expiry: without the pin these tests measure the calendar,
+    # not the session-state guard they pin.
+    far_future = (date.today() + timedelta(days=365)).isoformat() + "T15:00:00+00:00"
+    monkeypatch.setattr(
+        risk_gate, "config",
+        dataclasses.replace(
+            risk_gate.config,
+            risk=dataclasses.replace(risk_gate.config.risk, contest_end_utc=far_future),
+        ),
+    )
     marks: list[tuple] = []
     closes: list[tuple] = []
     monkeypatch.setattr(shadow_book, "_get_open", lambda: rows)

@@ -15,6 +15,15 @@ through to "No eligible candidates this cycle" although screening never ran
 — the operative reason was zero remaining budget. The at-cap branch pins
 that case; it sits last among the suppressions because the others are
 time-bounded external events worth naming even on a full book.
+
+2026-12-07 (CONTEST_END_UTC expired over the weekend): the close-window
+latch permanently blocked entries AND the D29 halt probe, but every
+market-hours cycle was also drawdown-halted, and protections outranked the
+close window — the journals read as "entries resume when equity recovers"
+when in fact they were off for good. The expired deadline is an operator
+alarm (permanent until .env changes), not a transient suppression, so it
+ranks directly after the options-level alarm and above the closed market.
+The pre-deadline 2-hour window keeps its old transient slot.
 """
 import bot
 from protections import ProtectionResult
@@ -110,6 +119,48 @@ def test_suppressions_outrank_cap():
         close_window=True,
         close_window_reason="contest deadline is within 2 hours",
     )
+
+
+def test_expired_deadline_outranks_protections():
+    # The exact 2026-12-07 misattribution, pinned: deadline passed over the
+    # weekend, every market-hours cycle drawdown-halted — the journal must
+    # name the permanent latch, not the halt that happens to coincide.
+    r = reasoning(
+        deadline_passed=True,
+        prot=HALTED,
+        close_window=True,
+        close_window_reason="contest deadline is within 2 hours (or already passed)",
+    )
+    assert "CONTEST_END_UTC" in r
+    assert "never un-latches" in r
+    assert "Exits stay active" in r
+    assert "protections" not in r
+    # It must not read as the transient pre-deadline window either.
+    assert "force-closed on the next cycle" not in r
+
+
+def test_expired_deadline_outranks_closed_market():
+    # Unlike the transient close window (2026-09-07 pin above), the expired
+    # deadline is permanent — a holiday must not hide it.
+    r = reasoning(deadline_passed=True, market_open=False, close_window=True)
+    assert "CONTEST_END_UTC" in r
+
+
+def test_options_level_alarm_still_outranks_expired_deadline():
+    r = reasoning(options_level_ok=False, options_level=2, deadline_passed=True)
+    assert "Options trading level" in r
+
+
+def test_pre_deadline_window_keeps_transient_slot():
+    # deadline_passed=False + close_window=True is the 2h pre-deadline
+    # window: still below protections and the closed market, as pinned above.
+    r = reasoning(
+        deadline_passed=False,
+        close_window=True,
+        close_window_reason="contest deadline is within 2 hours (or already passed)",
+        prot=HALTED,
+    )
+    assert "protections" in r
 
 
 def test_cap_lowered_below_open_count_still_names_cap():

@@ -783,22 +783,38 @@ def _skip_reasoning(
     close_window_reason: str | None,
     remaining_budget: int,
     open_spread_count: int,
+    deadline_passed: bool = False,
 ) -> str:
     """Journaled reason when a cycle screens no candidates.
 
-    Precedence: account misconfiguration first (operator alarm), then the
-    closed market, then the entry suppressions in gate order, then the
-    concurrent-spread cap. The closed market must outrank the suppressions:
-    on 2026-09-07 (holiday) every morning cycle journaled the contest-window
-    message, implying entries were being suppressed on a day when nothing
-    could trade at all. The cap sits last among the suppressions: the other
-    conditions are time-bounded external events worth surfacing even on a
-    full book, whereas at-cap is the book's normal state. On 2026-09-15
-    (book at cap all day) every cycle fell through to "No eligible
-    candidates" although screening never ran.
+    Precedence: operator alarms first (account misconfiguration, then the
+    expired contest deadline — both permanent until the operator acts), then
+    the closed market, then the entry suppressions in gate order, then the
+    concurrent-spread cap. The closed market must outrank the TRANSIENT
+    suppressions: on 2026-09-07 (holiday) every morning cycle journaled the
+    contest-window message, implying entries were being suppressed on a day
+    when nothing could trade at all. The expired deadline is different in
+    kind — it is not a suppression of trades that could otherwise happen but
+    a permanent latch (in_contest_close_window never un-latches), so like
+    the options-level alarm it outranks even the closed market: on
+    2026-12-07 CONTEST_END_UTC had expired over the weekend and every
+    journal named the (coincident) drawdown halt instead, implying entries
+    would resume when equity recovered. The cap sits last among the
+    suppressions: the other conditions are time-bounded external events
+    worth surfacing even on a full book, whereas at-cap is the book's normal
+    state. On 2026-09-15 (book at cap all day) every cycle fell through to
+    "No eligible candidates" although screening never ran.
     """
     if not options_level_ok:
         return f"Options trading level is {options_level!r}, need >=3 for spreads — not screening this cycle."
+    if deadline_passed:
+        return (
+            f"No new positions — contest deadline "
+            f"(CONTEST_END_UTC {config.risk.contest_end_utc}) has passed and "
+            f"the entry latch never un-latches: entries stay off every "
+            f"future cycle until the operator extends CONTEST_END_UTC. "
+            f"Exits stay active."
+        )
     if not market_open:
         return "Market is closed — not screening for new candidates this cycle."
     if blackout:
@@ -919,6 +935,7 @@ async def run_cycle() -> None:
             close_window_reason=close_window_reason,
             remaining_budget=remaining_budget,
             open_spread_count=len(open_spreads),
+            deadline_passed=risk_gate.contest_deadline_passed(),
         )
         gate_rejections: list[dict] = []
         pre_trade_rejections: list[dict] = []

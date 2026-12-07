@@ -2,6 +2,93 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-12-07 evening (reviewing trading day 2026-12-07 — the contest
+deadline expired over the weekend and nothing said so: entries are
+permanently latched off, the D29 evidence probe went dark, and the journals
+blamed the (coincident) drawdown halt. Theme: make the latch speak — journal
+truthfulness fix + the date-fragile tests that would have reverted ANY
+session tonight.)
+
+**The day.** Mild risk-off (QQQ −1.59% on a −1.19% gap, IWM −1.61%,
+XLK −2.21%, SPY −0.97%) on light volume. The last live spread, IWM 261/256
+(id 122), settled by the 14:30Z expiry sweep at −$12 (fill_debit $32 vs $20
+credit); credit_bot's book is now EMPTY. All 13 market-hours cycles
+(1215–1227) skipped on `protections: drawdown` (equity ~99.1–99.3k,
+3.7–3.9% under the 5-day peak ~103.1k) — still shared-account coupling:
+of the account's −$1,061 day, killswitch is −$391 intraday marks (−$3,795
+open draw), premium_buyer −$839 (−$665.50 realized); credit_bot −$12.
+
+**The real finding: `CONTEST_END_UTC` expired 2026-12-06T17:58Z.** The
+09-07 extension (set that day ~17:58Z) was evidently +90 days, and it ran
+out Sunday. `in_contest_close_window` never un-latches, so from Sunday
+17:58Z: (1) entries are off EVERY future cycle — not until equity recovers,
+forever, until the operator moves the deadline; (2) the D29 halt probe is
+dark too (its guard requires `not close_window`): despite a drawdown-halted
+day that D29 exists to price, bot.log shows ZERO `get_option_contracts`
+calls today vs 3-candidate probes per cycle on 12-04 — the evidence engine
+went dark exactly like pre-D29; (3) `should_force_close`'s latched trigger 2
+would flush any future position, which is also what broke the tests (below).
+Nobody could see any of this because `_skip_reasoning` ranks protections
+above the close window, and the drawdown halt was active all day — every
+journal implied entries resume when equity recovers.
+
+**Changes (one theme: the expired deadline must be visible, in journals and
+in tests).**
+1. `risk_gate.contest_deadline_passed()` — new read-only predicate splitting
+   the PERMANENT half of the latch (now ≥ deadline) from the transient 2h
+   pre-deadline window. Gates nothing; entry/exit behavior untouched.
+2. `bot._skip_reasoning` ranks the expired deadline as an operator alarm:
+   directly after the options-level alarm, above even the closed market
+   (it is permanent and actionable, not a suppression of trades that could
+   otherwise happen — the 09-07 closed-market-first rationale targeted the
+   transient window, which keeps its old slot). The message names
+   CONTEST_END_UTC, says the latch never un-latches, and says what resumes
+   trading. Display only, same doctrine as the 09-07 `_skip_reasoning`
+   extraction. `tests/test_skip_reasoning.py`: +4 tests pinning tonight's
+   exact misattribution, the holiday case, alarm ordering, and the
+   transient window's unchanged slot.
+3. `tests/test_shadow_book_market_hours.py`: the two open-market stop tests
+   failed TONIGHT with no edits at all — `_row()` pins expiration 2099
+   ("should_force_close stays False") but the latched contest trigger
+   turned the expected `closed_stop` into `closed_expiry`. This is exactly
+   the 2026-10-04 test_live_book_truth lesson ("measuring the calendar, not
+   the guard"), relearned: `_wire()` now pins `contest_end_utc` a year out,
+   same pattern as `_pin_exit_limits`. Without this fix the external gate
+   reverts every nightly session from now on, including this one.
+   395 tests pass (391 + 4 new).
+
+**Regret & ablation (per procedure): nothing new to learn.** Zero judged
+cycles again; the 6 dropped-profitable rows (+$141.50) are the same
+late-November set classified on 12-04 (class (a) / fixed-auditor — no
+pattern). All rows since are halt-window rows: the halt window now stands
+at −$1,497.60 over 51 rows (19 winners, +$345.45) — the cage stayed
+net-protective, no case for sleeve-scoping. Ablation ordering unchanged:
+all-time rule −$20.10/close > LLM −$28.53 (≈−$25.2 crediting the $349
+unbooked expiry credits) > random −$37.86; recent_7d still prices the
+pre-D30 cascade, not the post-D30 judge, which has STILL never had a
+judged day — and under the expired deadline it never will.
+
+**For the operator — decision needed, I may not touch `.env` or the
+mechanics.** If the run continues (nightly machinery suggests it does):
+extend `CONTEST_END_UTC`, as on 09-07 — until then every cycle no-ops
+(after tonight, at least saying so truthfully). If the run is genuinely
+over: fine — but then the drawdown/halt telemetry is noise and the cron
+is burning API calls on a latched bot. Secondary: consider whether the
++90d convention should be replaced by a date chosen on purpose, so this
+doesn't recur on 2027-03-07. Standing defect carried: executor
+resting-entry lifecycle (#118, #121 broker expiry-deaths).
+
+**Watch tomorrow.** (1) With the latch now journaled, every market-hours
+cycle should read `No new positions — contest deadline … never
+un-latches …` — if any cycle still shows the drawdown message, the
+precedence fix missed a path. (2) The drawdown bench becomes moot while
+the latch holds; ignore bench arithmetic until CONTEST_END_UTC moves.
+(3) When the deadline IS extended, the first judged cycles finally test
+D30 + the 12-03 rhetoric rescue together — the 12-04 watch items carry
+forward intact. (4) The wrong-way-bullish-candidates hypothesis (day-move
+counter-signal haircut) is still at day 1 — the probe was dark today, so
+no new evidence either way; it resumes counting when screening does.
+
 ## 2026-12-04 evening (reviewing trading day 2026-12-04 — fully halted day,
 zero judged cycles; the halt priced NEGATIVE regret into a −2.6% QQQ tape.
 Theme: no change tonight — thin evidence, documented and banked.)
