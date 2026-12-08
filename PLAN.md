@@ -508,3 +508,35 @@ decision at cycle 1188. Fixed in `rhetoric.py` as the fifth rescue of the
 false-block family (c449/c552/c601/c1028/c1188): a quoted number appearing
 inside a string fact cited in the same citation group quotes that fact;
 numeric-only groups stay strict, fabricated numbers still flag.
+
+## D31 — The expired deadline suppresses execution, not evidence (2026-12-08, nightly engineer)
+
+D26/D29's doctrine, third application: the permanent post-deadline entry
+latch. `CONTEST_END_UTC` expired 2026-12-06T17:58Z and
+`in_contest_close_window` never un-latches (by design — the 09-04 churn
+incident), but because `screening_ok` requires `not close_window` and the
+D29 halt probe requires it too, the latch was ALSO killing screening, every
+virtual book and the whole evidence engine: 12-07 and 12-08 produced zero
+menu rows, so the operator's extend-or-stop decision (flagged 12-07) had no
+data on what the darkness costs, and every future nightly session would
+have had nothing to analyze. Now a latched market cycle runs menu-only
+screening gated on `risk_gate.contest_deadline_passed()` — strictly
+post-deadline, so the intentional 2-hour pre-deadline quiet never probes —
+with REAL gate inputs (no waiver: the latch lives in bot.py, not in
+`check_new_spread`; `breaker_waived` only when the account is
+simultaneously on the pure drawdown halt, D29's own case, via
+`breaker_waived=not prot.allowed`). Survivors are tracked virtually in the
+menu book; to make their outcomes meaningful, `should_force_close` gains a
+`contest_trigger=True` opt-out used ONLY by `shadow_book.manage_open` and
+only for rows whose `opened_at` is post-deadline (`_opened_after_deadline`;
+missing/unparseable opened_at reads pre-deadline, keeping the flush) — the
+DTE trigger is never disabled, normal profit/stop exits stay live, rows
+opened before the deadline keep the 12-07 flush, and no real-book caller
+passes the flag. No LLM call, no shadow/random picks (arms stay matched),
+the order path is unreachable (`screening_ok` still requires
+`not close_window`), and no risk limit changed: real entries stay off until
+the operator moves the deadline. `evening_context._split_probe_cycles` now
+routes three ways by journaled prefix (deadline > halt > cap, matching
+`_skip_reasoning` precedence) into new `deadline_window_*` regret fields,
+apart from the cap, the halt and the judge's `dropped_*` stats: they price
+the latch darkness — exactly the number the operator alarm was missing.

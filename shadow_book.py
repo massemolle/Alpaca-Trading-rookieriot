@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import os
 import random
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import db
 import executor_mcp
@@ -200,6 +200,7 @@ def regret_summary(
     menu_rows: list[dict],
     capacity_cycles: set[int] | None = None,
     halted_cycles: set[int] | None = None,
+    deadline_cycles: set[int] | None = None,
 ) -> dict:
     """Pure regret computation for the evening context.
 
@@ -219,9 +220,18 @@ def regret_summary(
     cost — not the cap and not the judge. A cycle in both sets counts as
     halted (the halt is the upstream suppression; see _skip_reasoning's
     precedence).
+
+    deadline_cycles (2026-12-08): cycle ids screened menu-only after
+    CONTEST_END_UTC expired (the permanent entry latch). Same segregation,
+    own fields (deadline_window_*): the judge never saw these, and they
+    price the cost of the latch darkness — the evidence the operator's
+    extend-or-stop decision needs — not the cap, the halt, or the judge.
+    The latch outranks both other suppressions (_skip_reasoning precedence),
+    so a cycle in several sets counts as deadline first.
     """
     caps = capacity_cycles or set()
     halts = halted_cycles or set()
+    deadlines = deadline_cycles or set()
     table = []
     for r in menu_rows:
         credit = float(r["credit_received"])
@@ -241,19 +251,23 @@ def regret_summary(
             "expiration": str(r.get("expiration")),
             "status": r.get("status"),
             "taken_by_llm": bool(r.get("same_as_llm")),
-            "halted_entry": r.get("cycle_id") in halts,
-            "at_capacity": r.get("cycle_id") in caps and r.get("cycle_id") not in halts,
+            "post_deadline": r.get("cycle_id") in deadlines,
+            "halted_entry": r.get("cycle_id") in halts and r.get("cycle_id") not in deadlines,
+            "at_capacity": (r.get("cycle_id") in caps and r.get("cycle_id") not in halts
+                            and r.get("cycle_id") not in deadlines),
             "outcome_usd": round(outcome, 2) if outcome is not None else None,
         })
     dropped = [t for t in table
                if not t["taken_by_llm"] and not t["at_capacity"] and not t["halted_entry"]
-               and t["outcome_usd"] is not None]
+               and not t["post_deadline"] and t["outcome_usd"] is not None]
     taken = [t for t in table if t["taken_by_llm"] and t["outcome_usd"] is not None]
     dropped_pos = [t for t in dropped if t["outcome_usd"] > 0]
     cap_rows = [t for t in table if t["at_capacity"] and t["outcome_usd"] is not None]
     cap_pos = [t for t in cap_rows if t["outcome_usd"] > 0]
     halt_rows = [t for t in table if t["halted_entry"] and t["outcome_usd"] is not None]
     halt_pos = [t for t in halt_rows if t["outcome_usd"] > 0]
+    deadline_rows = [t for t in table if t["post_deadline"] and t["outcome_usd"] is not None]
+    deadline_pos = [t for t in deadline_rows if t["outcome_usd"] > 0]
     return {
         "note": (
             "Every gate-approved candidate is virtually tracked (policy='menu'), picked or "
@@ -263,7 +277,10 @@ def regret_summary(
             "the concurrent cap — the judge never saw them; they price the cap, not the judge. "
             "halt_window_* rows (halted_entry) were screened menu-only while the account-"
             "drawdown halt blocked entries (shared-account coupling, D29) — the judge never "
-            "saw them either; they price the halt, not the cap and not the judge."
+            "saw them either; they price the halt, not the cap and not the judge. "
+            "deadline_window_* rows (post_deadline) were screened menu-only after "
+            "CONTEST_END_UTC expired — the judge never saw them; they price what the latch "
+            "darkness is costing while the operator decides whether to extend."
         ),
         "rows": table,
         "taken_count": len(taken),
@@ -281,6 +298,10 @@ def regret_summary(
         "halt_window_total_usd": round(sum(t["outcome_usd"] for t in halt_rows), 2),
         "halt_window_positive_count": len(halt_pos),
         "halt_window_positive_total_usd": round(sum(t["outcome_usd"] for t in halt_pos), 2),
+        "deadline_window_count": len(deadline_rows),
+        "deadline_window_total_usd": round(sum(t["outcome_usd"] for t in deadline_rows), 2),
+        "deadline_window_positive_count": len(deadline_pos),
+        "deadline_window_positive_total_usd": round(sum(t["outcome_usd"] for t in deadline_pos), 2),
     }
 
 
@@ -402,11 +423,13 @@ def resolved_dropped_cycles(regret_rows: list[dict], cap: int = 40) -> list[int]
         if (
             cid is not None
             and not r.get("taken_by_llm")
-            # at_capacity rows (D26) and halted_entry rows (D29) have no
-            # drop reasoning to classify — their cycle's journal only holds
-            # the cap-skip / halt-skip message; the judge never saw them.
+            # at_capacity rows (D26), halted_entry rows (D29) and
+            # post_deadline rows (2026-12-08) have no drop reasoning to
+            # classify — their cycle's journal only holds the cap-skip /
+            # halt-skip / deadline-latch message; the judge never saw them.
             and not r.get("at_capacity")
             and not r.get("halted_entry")
+            and not r.get("post_deadline")
             and str(r.get("status") or "").startswith("closed")
             and (r.get("outcome_usd") or 0) > 0
             and cid not in out
@@ -443,8 +466,16 @@ async def manage_open(mcp, *, market_open: bool = True) -> None:
             # refresh so the evening context stays current; outcomes wait.
             if not market_open:
                 continue
+            # Post-deadline probe rows (opened AFTER CONTEST_END_UTC — only
+            # the menu book opens then, via bot.py's deadline probe branch)
+            # exist to price the latch darkness: the contest force-close
+            # trigger would flush them at the very next cycle's mark,
+            # recording bid/ask churn instead of an outcome. They keep the
+            # normal profit/stop/DTE exits. Rows opened BEFORE the deadline
+            # keep the flush, matching the real book (pinned 2026-12-07).
             force, _force_reason = risk_gate.should_force_close(
-                expiration=_as_date(row["expiration"])
+                expiration=_as_date(row["expiration"]),
+                contest_trigger=not _opened_after_deadline(row),
             )
             if mark is None:
                 if force:
@@ -474,6 +505,26 @@ def _as_date(value) -> date:
     if isinstance(value, date):
         return value
     return datetime.fromisoformat(str(value)).date()
+
+
+def _opened_after_deadline(row: dict) -> bool:
+    """True when the virtual row was opened at/after CONTEST_END_UTC — i.e.
+    it is a deadline-probe row. A missing/unparseable opened_at reads False
+    (pre-deadline semantics: the contest force-close stays live, the
+    conservative side)."""
+    opened_at = row.get("opened_at")
+    if opened_at is None:
+        return False
+    try:
+        if isinstance(opened_at, datetime):
+            dt = opened_at
+        else:
+            dt = datetime.fromisoformat(str(opened_at).replace(" ", "T"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return risk_gate.contest_deadline_passed(dt)
+    except (ValueError, TypeError):
+        return False
 
 
 def _to_date(value) -> date:

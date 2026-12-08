@@ -1190,6 +1190,48 @@ async def run_cycle() -> None:
                     f"(no LLM call, nothing executable)."
                 )
 
+        elif (
+            remaining_budget > 0 and market_open and options_level_ok
+            and not blackout and risk_gate.contest_deadline_passed()
+            and (prot.allowed or _drawdown_only_halt(prot))
+        ):
+            # Menu-only screening after the contest deadline (2026-12-08).
+            # CONTEST_END_UTC expired on 12-06 and the entry latch never
+            # un-latches (by design — the 09-04 churn incident), but it was
+            # ALSO suppressing screening, the D29 halt probe and every
+            # virtual book: 12-07 and 12-08 produced zero menu rows, so the
+            # operator's extend-or-stop decision has no evidence of what
+            # the darkness costs. Same doctrine as D26/D29: suppress
+            # execution, not evidence. The funnel runs with REAL inputs
+            # (no waiver needed — the latch lives at this bot level, not in
+            # the gate; breaker_waived only when the account is ALSO on the
+            # pure drawdown halt, D29's own case) and survivors are tracked
+            # virtually in the menu book, which holds them to normal
+            # profit/stop/DTE exits (shadow_book skips the contest
+            # force-close for rows opened post-deadline). No LLM call, no
+            # shadow/random picks (the policy arms stay matched: none could
+            # trade), the execution path above is unreachable (screening_ok
+            # is False while the window is latched), and real entries stay
+            # off until the operator moves the deadline. The transient
+            # 2-hour PRE-deadline window never probes: contest_deadline_
+            # passed() is strictly post-deadline, and flushing real exits
+            # there is intentional quiet. decision stays "skipped";
+            # evening_context routes these rows by the journaled deadline
+            # prefix into deadline_window_*, apart from the cap, the halt
+            # and the judge's regret stats.
+            menu_only = True
+            candidates, gate_rejections = await find_candidates(
+                mcp, client, account, len(open_spreads),
+                breaker_waived=not prot.allowed,
+            )
+            slim_candidates = [{k: v for k, v in c.items() if k != "_plan"} for c in candidates]
+            if slim_candidates:
+                reasoning += (
+                    f" Menu-only screening ran: {len(slim_candidates)} gate-approved "
+                    f"candidate(s) tracked virtually to price the latch darkness "
+                    f"(no LLM call, nothing executable, real entries stay latched)."
+                )
+
         if cycle_id is None:
             cycle_id = db.record_cycle(slim_candidates, decision, reasoning, error=error_text)
         elif error_text is not None:

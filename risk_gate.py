@@ -210,6 +210,7 @@ def should_force_close(
     *,
     expiration: date,
     now_utc: datetime | None = None,
+    contest_trigger: bool = True,
 ) -> tuple[bool, str] | tuple[bool, None]:
     """Unconditional exit — fires independent of should_close's profit/loss
     checks. Two triggers, either sufficient on its own:
@@ -217,6 +218,15 @@ def should_force_close(
        style equity options isn't worth carrying into the final session).
     2. The contest deadline itself is within 2 hours — nothing should still
        be open, undemonstrated, when judging starts.
+
+    contest_trigger=False disables trigger 2 ONLY. Sole legitimate caller:
+    the VIRTUAL books (shadow_book.manage_open), and only for rows opened
+    AFTER the deadline — post-deadline menu-probe rows exist to price the
+    latch darkness (D26/D29 doctrine) and would otherwise be flushed at the
+    next cycle's mark, recording bid/ask churn instead of an outcome. The
+    real book must never pass False: with the window latched, a real spread
+    held past the deadline is exactly the 2026-09-04 churn incident. The
+    DTE trigger is never disabled for anyone.
     """
     now_utc = now_utc or datetime.now(timezone.utc)
     today = now_utc.date()
@@ -228,9 +238,10 @@ def should_force_close(
     # Signal force-close once we are inside the final session window.
     # Actual order submission still requires market hours (enforced in bot.py);
     # this flag only marks the spread as needing a verified RTH close.
-    in_window, _ = in_contest_close_window(now_utc)
-    if in_window:
-        return True, "force-close: contest deadline is within 2 hours — close after options RTH open"
+    if contest_trigger:
+        in_window, _ = in_contest_close_window(now_utc)
+        if in_window:
+            return True, "force-close: contest deadline is within 2 hours — close after options RTH open"
 
     return False, None
 

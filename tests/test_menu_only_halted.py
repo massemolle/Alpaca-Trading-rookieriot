@@ -266,9 +266,10 @@ def test_split_probe_cycles_on_journaled_reasoning():
             "price the cap (no LLM call, nothing executable).")},
         {"id": 12, "reasoning": None},
     ]
-    capacity, halted = evening_context._split_probe_cycles(rows)
+    capacity, halted, deadline = evening_context._split_probe_cycles(rows)
     assert halted == {10}
     assert capacity == {11, 12}
+    assert deadline == set()
 
 
 def test_split_prefix_matches_bot_skip_reasoning():

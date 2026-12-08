@@ -183,21 +183,31 @@ def _market_day() -> dict:
 # candidates whose reasoning starts this way was screened menu-only under
 # the account-drawdown halt, not at the concurrent cap.
 _HALT_SKIP_PREFIX = "No new positions — protections:"
+# _skip_reasoning's expired-deadline prefix: the deadline-probe path
+# (2026-12-08) appends its menu note to this message. The latch outranks the
+# protections halt in _skip_reasoning, so a latched-AND-halted cycle
+# journals (and classifies) as deadline.
+_DEADLINE_SKIP_PREFIX = "No new positions — contest deadline"
 
 
-def _split_probe_cycles(rows: list[dict]) -> tuple[set, set]:
+def _split_probe_cycles(rows: list[dict]) -> tuple[set, set, set]:
     """Split menu-only ('skipped' + non-empty candidates) cycle ids by which
-    constraint their rows price: (capacity_cycles, halted_cycles). D26 cap
-    probes keep their historic classification (anything not halt-prefixed),
-    D29 halt probes are told apart by the journaled protections prefix."""
+    constraint their rows price: (capacity_cycles, halted_cycles,
+    deadline_cycles). D26 cap probes keep their historic classification
+    (anything not otherwise prefixed); D29 halt probes and post-deadline
+    probes are told apart by their journaled reasoning prefixes."""
     capacity: set = set()
     halted: set = set()
+    deadline: set = set()
     for r in rows:
-        if str(r.get("reasoning") or "").startswith(_HALT_SKIP_PREFIX):
+        reasoning = str(r.get("reasoning") or "")
+        if reasoning.startswith(_DEADLINE_SKIP_PREFIX):
+            deadline.add(r["id"])
+        elif reasoning.startswith(_HALT_SKIP_PREFIX):
             halted.add(r["id"])
         else:
             capacity.add(r["id"])
-    return capacity, halted
+    return capacity, halted, deadline
 
 
 def main() -> None:
@@ -231,12 +241,13 @@ def main() -> None:
             "menu_regret": shadow_book.regret_summary(
                 _q(cur, f"""select * from {s}.shadow_positions where policy='menu'
                             order by opened_at desc limit 100"""),
-                # D26/D29: cycles screened menu-only (at the concurrent cap
-                # or under the drawdown halt). A 'skipped' decision with a
-                # non-empty candidates array is the probe paths' unique
-                # signature — every other candidate-bearing path ends
+                # D26/D29/deadline: cycles screened menu-only (at the
+                # concurrent cap, under the drawdown halt, or after the
+                # contest deadline). A 'skipped' decision with a non-empty
+                # candidates array is the probe paths' unique signature —
+                # every other candidate-bearing path ends
                 # opened/abstained/gate_blocked/error. The journaled
-                # reasoning prefix tells the two probes apart.
+                # reasoning prefix tells the three probes apart.
                 *_split_probe_cycles(
                     _q(cur, f"""select id, reasoning from {s}.cycles
                         where decision = 'skipped'

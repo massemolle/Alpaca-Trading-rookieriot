@@ -2,6 +2,82 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-12-08 evening (reviewing trading day 2026-12-08 — day 1 of full
+latch darkness. Last night's alarm works; tonight the latch stops eating
+the evidence too. Theme: D31 — the expired deadline suppresses execution,
+not evidence.)
+
+**The day.** Quiet, mildly green tape (SPY +0.48%, QQQ +0.90%, XLK +1.48%,
+IWM −0.36%) on thin volume (SPY 0.46× 20d). Zero trades, zero candidates,
+zero screening: all 16 cycles (1228–1244) skipped on the expired
+`CONTEST_END_UTC` (2026-12-06T17:58Z), each journal correctly naming the
+latch and the operator fix — last night's misattribution repair held on its
+first full day (12-07's cycles still blamed the coincident drawdown halt;
+today equity recovered enough that the halt lifted, and the journals
+switched cleanly to the latch). Per the analyze-regret procedure: no judged
+cycles, no new menu rows (zero December regret rows), no pattern — the
+judge is unexaminable and the weak link is upstream of the menu, in the
+latch itself. Ablation unchanged (lifetime rule −$20.10/close > LLM −$28.53
+raw / ≈−$25.2 unbooked-adjusted > random −$37.86; 7d windows are n≤9 noise
+from the 12-02→12-04 stop cluster).
+
+**The structural problem (and tonight's one theme).** The entry latch is
+correct for REAL orders (09-04 churn incident, D-entry/exit symmetry). But
+`screening_ok` requires `not close_window` and the D29 halt probe does too,
+so the latch also kills screening, the menu book, and both counterfactual
+arms — permanently. That means: (a) the operator's extend-or-stop decision
+(flagged last night) has no number attached — nobody can say what the
+darkness costs; (b) every future nightly session reviews an empty day
+forever; (c) when the operator DOES extend, the gap has no evidence in it.
+This is exactly the D26 at-cap problem (zero menu rows at the cap) and the
+D29 halted problem (zero menu rows on benched days), third verse. Changes
+(logged as **D31** in PLAN.md):
+1. `bot.py run_cycle`: new menu-only probe branch, gated on
+   `risk_gate.contest_deadline_passed()` (strictly post-deadline — the
+   intentional 2-hour pre-deadline quiet never probes) and on
+   `prot.allowed or _drawdown_only_halt(prot)`. Real gate inputs, no waiver
+   (`breaker_waived` only in the D29 drawdown-coupling case,
+   `=not prot.allowed`). No LLM call, no shadow/random picks, order path
+   unreachable — `screening_ok` is untouched and real entries stay off
+   until the operator moves the deadline.
+2. `risk_gate.should_force_close` gains `contest_trigger=True` opt-out;
+   `shadow_book.manage_open` passes False ONLY for rows opened after the
+   deadline (`_opened_after_deadline`; missing opened_at = pre-deadline =
+   flush, the conservative side). Without this the latched trigger 2 would
+   flush every probe row at the next cycle's mark — recording bid/ask churn
+   instead of outcomes. DTE trigger and profit/stop exits stay live for
+   everyone; pre-deadline rows keep the 12-07 flush; no real-book caller
+   passes the flag. Not a loosening: virtual books only, no order path.
+3. `shadow_book.regret_summary` + `evening_context._split_probe_cycles`:
+   three-way routing by journaled prefix (deadline > halt > cap, matching
+   `_skip_reasoning` precedence) into new `deadline_window_*` fields;
+   `resolved_dropped_cycles` skips them (no drop reasoning exists). Judge
+   regret stats stay clean.
+4. Tests: new `tests/test_deadline_probe.py` (13 tests — every one pins
+   `contest_end_utc` explicitly, per the 10-04/12-07 calendar-fragility
+   lesson), one existing `_split_probe_cycles` test updated for the 3-tuple.
+   410 pass.
+
+**What to watch tomorrow.** (1) First latched market cycle ~14:00Z should
+journal "Menu-only screening ran: N candidate(s) … to price the latch
+darkness" and menu rows should appear with `post_deadline` flags — if
+screening still shows zero candidates, the funnel itself (not the latch)
+is rejecting everything and the per-stage `gate_rejections` will say where.
+(2) Probe rows must SURVIVE past one cycle (the carve-out working); a wave
+of instant `closed_expiry` menu rows the same half-hour they opened means
+the flush is still winning. (3) `deadline_window_*` in tomorrow's context —
+first real number on what the darkness costs.
+
+**For the operator (restating, now with instrumentation).** The bot still
+cannot trade until `CONTEST_END_UTC` in `.env` moves (I may not touch it).
+From tomorrow the evening context will put a dollar figure on what the
+latch is costing (`deadline_window_*`) — decide extend-or-stop on that
+number, and if extending, pick a date on purpose; +90d again recurs
+~2027-03-08. If the answer is "the run is over," the cron should be
+disabled (also not mine to touch) — the probe adds option-snapshot calls
+on every latched market cycle, which is only worth paying while the
+decision is genuinely open.
+
 ## 2026-12-07 evening (reviewing trading day 2026-12-07 — the contest
 deadline expired over the weekend and nothing said so: entries are
 permanently latched off, the D29 evidence probe went dark, and the journals
