@@ -2,6 +2,81 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-12-09 evening (reviewing trading day 2026-12-09 — D31's day 1: the
+probe runs and the latch-darkness number exists, but it arrived poisoned by
+quote-width stops. Theme: D32 — a virtual stop needs the mid to agree.)
+
+**The day.** Flat-to-mixed tape (SPY +0.01% after a −0.28% gap, QQQ +0.57%,
+IWM +0.74%, GLD +2.36% the only mover; SPY volume 0.61× 20d). Entries remain
+latched on the expired `CONTEST_END_UTC` (2026-12-06T17:58Z) — still waiting
+on the operator. D31 behaved exactly as specified on its first day: the three
+pre-open cycles (13:00–14:00Z) skipped quietly, all 13 market-hours cycles
+(1249–1261) journaled "Menu-only screening ran" with 1–2 gate-approved
+candidates each, 13 probe rows opened (6 IWM bear calls, 5 SPY bull puts,
+2 QQQ bear calls), none was flushed `closed_expiry` — the carve-out works,
+rows survive across cycles, and `deadline_window_*` is populated.
+
+**The regret procedure.** Ablation: lifetime ordering unchanged (rule
+−$20.10/close over 1,423 > LLM −$28.53 raw / ≈−$25.2 adjusted over 104 >
+random −$37.86); recent_7d has zero post-12-04 judge decisions in it (halt,
+then latch), so nothing new on the judge. Regret: zero rows dropped by the
+LLM today — it was never called; the classification table is empty, no
+pattern, and the judge is NOT tonight's weak link. Tonight's weak link is
+the measurement itself: of the 5 probe rows that closed same-day, 4 were
+stops booked at −$194.5..−$264.5 — −8x..−10x their credit versus the
+historical virtual-stop cluster of −1x..−2.25x (worst in the context sample:
+−$54) — on spreads whose short strikes were never within ~3% of spot all
+session: SPY 693/690 bull put "stopped" near full width on a day SPY never
+traded below ~717; IWM 283/288 bear call booked −$231 against a ~274 high.
+Mechanism (code, not vibes): the mark is the marketable cost to close
+(short ask − long bid), the stop fires at 2× credit, and the 09-25
+`two_sided` guard only requires a NONZERO short bid — a token bid under a
+junk ask passes, so on far-OTM small-credit spreads the stop realizes
+bid/ask width, not price. `deadline_window_total_usd` = −$815 on day one is
+mostly this artifact, and that figure is precisely the operator's
+extend-or-stop input.
+
+**Changes made (one theme, logged as D32 in PLAN.md — fourth member of the
+fictional-mark doctrine family: 09-25 ask-only, 10-21 after-hours, 12-08
+flush carve-out, now width-only stops).**
+1. `executor_mcp.get_spread_close_quotes` (new): one snapshot call returning
+   the marketable cost (old math unchanged), the short-leg sidedness (old
+   flag unchanged), and a mid-based cost — None on a bid-less short; the
+   long leg's mid falls back to its bid when its ask is empty, which can
+   only overstate the mid cost, i.e. only make confirmation easier.
+   `get_spread_mark_detail` is now a thin wrapper keeping its exact 2-tuple
+   contract — bot.py's real book and `emergency_flatten` are untouched.
+2. `shadow_book.manage_open`: a virtual stop realizes only when the mid
+   cost also breaches `stop_loss_multiple × credit`; otherwise the row
+   holds and the last honest mark stands. A confirmed stop still books the
+   MARKETABLE cost (real closes pay the spread too); profit target and
+   DTE/expiry settlement never require confirmation. Virtual books only —
+   no real-money behavior changed, no risk limit touched.
+3. Tests: new `tests/test_virtual_stop_mid_confirmation.py` (11 cases,
+   exit limits and contest end pinned per the 10-04 lesson); the two
+   shadow-book harnesses stub the new function with mid = mark so they
+   keep measuring their own guards. 421 pass (was 410).
+
+**Watch tomorrow.**
+- `deadline_window_*` becomes honest from 12-10; read tonight's −$815 as
+  inflated (the four bogus bookings stay in history — flagged in D32). If
+  probe stops still book at >3x credit WITH mid confirmation on, the asks
+  aren't junk and the darkness really is cheap to maintain; that too is an
+  answer for the operator.
+- Expect fewer `closed_stop` probe rows and more multi-day holds; the open
+  rows' marks stay ask-based (conservative), so open-row MTM still reads
+  slightly worse than reality.
+- Operator alarm, third night: `CONTEST_END_UTC` still expired — extend it
+  (pick the date on purpose) or disable the cron; the probe pays option-
+  snapshot calls only worth paying while the decision is open.
+
+**Proposed, not touched (real-money path).** The real book fires the same
+ask-based stop and pays real fills for it. If the live-vs-lab gap (lab L4
+rule +$12.9/trade vs live shadow −$20.1/close) is partly width-triggered
+stops, the fix is a `run-lab-experiment` on mid-confirmed real stops — with
+slippage modeled, since delaying a real stop is a risk trade-off, not a free
+measurement fix. Needs its own evidence before anyone edits `bot.py`.
+
 ## 2026-12-08 evening (reviewing trading day 2026-12-08 — day 1 of full
 latch darkness. Last night's alarm works; tonight the latch stops eating
 the evidence too. Theme: D31 — the expired deadline suppresses execution,

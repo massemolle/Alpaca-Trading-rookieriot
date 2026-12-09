@@ -540,3 +540,43 @@ routes three ways by journaled prefix (deadline > halt > cap, matching
 `_skip_reasoning` precedence) into new `deadline_window_*` regret fields,
 apart from the cap, the halt and the judge's `dropped_*` stats: they price
 the latch darkness — exactly the number the operator alarm was missing.
+
+## D32 — A virtual stop needs the mid to agree (2026-12-09, nightly engineer)
+
+The D31 probe worked on its first day — all 13 market-hours cycles journaled
+menu-only screening, rows survived past one cycle (no `closed_expiry` flush)
+— but the number it exists to produce was immediately contaminated: 4 of the
+5 same-day closures were stops booked at −$194.5..−$264.5, −8x..−10x their
+credit, versus a historical virtual-stop cluster of −1x..−2.25x, on spreads
+whose short strikes were never within ~3% of spot all session (SPY 693/690P
+"stopped" near full width while SPY never traded below ~717 on a +0.01%
+day; IWM 283/288C booked −$231 with IWM's high ~274). Mechanism: the mark
+is the marketable cost to close (short ask − long bid), the stop fires at
+`stop_loss_multiple` × credit, and the 2026-09-25 `two_sided` guard only
+requires a NONZERO short bid — a token bid under a junk ask sails through,
+so on far-OTM small-credit spreads the stop measures bid/ask width, not
+price. `deadline_window_total_usd` read −$815 on day one mostly from this.
+
+Fix, measurement-side only (same doctrine family as the ask-only guard
+09-25, the after-hours guard 10-21, and the probe flush carve-out 12-08):
+`executor_mcp.get_spread_close_quotes` now also returns a mid-based cost
+(None on a bid-less short; the long leg's mid falls back to its bid when
+its ask is empty, which can only overstate the mid cost — confirmation can
+only get EASIER, bounded by the old always-confirm behavior), and
+`shadow_book.manage_open` realizes a virtual stop only when that mid also
+breaches the same threshold; otherwise the row holds and the last honest
+mark stands. A confirmed stop still books the MARKETABLE cost (real closes
+pay the spread too), the profit target and DTE/expiry settlement never
+require confirmation, and `get_spread_mark_detail` keeps its exact 2-tuple
+contract — the REAL book (bot.py, emergency_flatten) is byte-for-byte
+untouched: its stop submits a live order that fills at a traded price, not
+a mark. No risk limit changed. Tests: `test_virtual_stop_mid_confirmation.py`
+(11 cases); the two shadow-book harnesses now stub `get_spread_close_quotes`
+with mid = mark so they keep measuring their own guards.
+
+Open (proposal only, real-money path, not touched): the real book fires the
+same ask-based stop and pays real fills for it — if the live-vs-lab gap
+(lab L4 rule +$12.9/trade vs live shadow −$20.1) is partly this, the fix is
+a lab experiment on mid-confirmed real stops, not a quiet edit. Also: the
+four 12-09 bogus bookings remain in `shadow_positions` history; tonight's
+`deadline_window_*` must be read as inflated (honest from 12-10 onward).

@@ -404,6 +404,60 @@ async def close_spread(
     )
 
 
+async def get_spread_close_quotes(
+    mcp: AlpacaMCP, short_symbol: str, long_symbol: str
+) -> tuple[float | None, bool, float | None]:
+    """(cost_to_close, short_leg_two_sided, mid_cost).
+
+    cost_to_close = marketable debit (short ask − long bid) × 100 — what a
+    close order submitted right now would be priced from. This is the mark
+    risk_gate.should_close judges and the number the books store.
+
+    mid_cost = (short mid − long mid) × 100 — the same debit with the quote
+    width taken out. 2026-12-09 evidence (first latch-darkness probe day):
+    4 virtual stops booked −$194..−$264 on far-OTM spreads whose short
+    strikes were never within ~3% of spot all session (worst: SPY 693/690P
+    stopped near full width with SPY ≥ ~717 all day; historical virtual
+    stops cluster at −1x..−2.25x credit, these were −8x..−10x). The
+    ask-based mark had breached 2x credit on bid/ask width alone — a token
+    short-leg bid defeats the two_sided guard below. shadow_book.manage_open
+    uses mid_cost to CONFIRM a virtual stop before realizing it; the stored
+    outcome stays the marketable cost_to_close.
+
+    mid_cost is None when the short book is not two-sided (an ask-only mid
+    is half as fictional as an ask-only ask — still fictional) or quotes are
+    missing. The long leg's mid falls back to its bid when its ask is
+    absent/zero; that can only overstate mid_cost (the long leg is owned —
+    valuing it lower makes the close look more expensive), i.e. only make
+    the confirmation easier, bounded by the old always-confirm behavior."""
+    result = await mcp.call(
+        "get_option_snapshot",
+        {"symbols": f"{short_symbol},{long_symbol}", "feed": "indicative"},
+    )
+    snap_by_symbol = (result or {}).get("data", {}).get("snapshots", {})
+    short_q = snap_by_symbol.get(short_symbol, {}).get("latestQuote", {})
+    long_q = snap_by_symbol.get(long_symbol, {}).get("latestQuote", {})
+    if not short_q or not long_q:
+        return None, False, None
+    short_ask = short_q.get("ap")
+    long_bid = long_q.get("bp")
+    if short_ask is None or long_bid is None:
+        return None, False, None
+    short_bid = short_q.get("bp")
+    two_sided = short_bid is not None and float(short_bid) > 0.0
+    cost = round((float(short_ask) - float(long_bid)) * 100, 2)
+    mid_cost: float | None = None
+    if two_sided:
+        short_mid = (float(short_bid) + float(short_ask)) / 2
+        long_ask = long_q.get("ap")
+        if long_ask is not None and float(long_ask) > 0.0:
+            long_mid = (float(long_bid) + float(long_ask)) / 2
+        else:
+            long_mid = float(long_bid)
+        mid_cost = round((short_mid - long_mid) * 100, 2)
+    return cost, two_sided, mid_cost
+
+
 async def get_spread_mark_detail(
     mcp: AlpacaMCP, short_symbol: str, long_symbol: str
 ) -> tuple[float | None, bool]:
@@ -418,22 +472,8 @@ async def get_spread_mark_detail(
     submitted, credit was $0.74). A short leg that is a REAL loss always
     carries bids (it has intrinsic value someone will pay for), so a
     bid-less book can fake a stop but never hide one."""
-    result = await mcp.call(
-        "get_option_snapshot",
-        {"symbols": f"{short_symbol},{long_symbol}", "feed": "indicative"},
-    )
-    snap_by_symbol = (result or {}).get("data", {}).get("snapshots", {})
-    short_q = snap_by_symbol.get(short_symbol, {}).get("latestQuote", {})
-    long_q = snap_by_symbol.get(long_symbol, {}).get("latestQuote", {})
-    if not short_q or not long_q:
-        return None, False
-    short_ask = short_q.get("ap")
-    long_bid = long_q.get("bp")
-    if short_ask is None or long_bid is None:
-        return None, False
-    short_bid = short_q.get("bp")
-    two_sided = short_bid is not None and float(short_bid) > 0.0
-    return round((float(short_ask) - float(long_bid)) * 100, 2), two_sided
+    mark, two_sided, _ = await get_spread_close_quotes(mcp, short_symbol, long_symbol)
+    return mark, two_sided
 
 
 async def get_spread_mark(mcp: AlpacaMCP, short_symbol: str, long_symbol: str) -> float | None:

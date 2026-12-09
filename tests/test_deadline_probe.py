@@ -137,10 +137,12 @@ def _wire(monkeypatch, *, rows, mark, two_sided):
         shadow_book, "_close", lambda rid, status, pnl: closes.append((rid, status, pnl))
     )
 
-    async def fake_mark_detail(mcp, short, long):
-        return mark, two_sided
+    async def fake_close_quotes(mcp, short, long):
+        # mid = ask-based mark: the mid confirmation (2026-12-09) always
+        # agrees, so these tests keep measuring the deadline carve-out.
+        return mark, two_sided, mark
 
-    monkeypatch.setattr(executor_mcp, "get_spread_mark_detail", fake_mark_detail)
+    monkeypatch.setattr(executor_mcp, "get_spread_close_quotes", fake_close_quotes)
     return marks, closes
 
 

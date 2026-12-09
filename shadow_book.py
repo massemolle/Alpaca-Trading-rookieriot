@@ -444,7 +444,7 @@ async def manage_open(mcp, *, market_open: bool = True) -> None:
     try:
         for row in _get_open():
             try:
-                mark, two_sided = await executor_mcp.get_spread_mark_detail(
+                mark, two_sided, mid_cost = await executor_mcp.get_spread_close_quotes(
                     mcp, row["short_symbol"], row["long_symbol"]
                 )
             except Exception:
@@ -491,7 +491,25 @@ async def manage_open(mcp, *, market_open: bool = True) -> None:
                 continue
             if close or force:
                 contracts = int(row.get("contracts") or 1)
-                realized = (float(row["credit_received"]) - mark) * contracts
+                credit = float(row["credit_received"])
+                realized = (credit - mark) * contracts
+                # Mid confirmation (2026-12-09): the ask-based mark breaching
+                # the stop is not evidence of a loss when the breach is pure
+                # bid/ask width — on the first darkness-probe day, 4 virtual
+                # stops booked −8x..−10x credit on spreads whose short strikes
+                # were never threatened (a token short-leg bid defeats the
+                # two_sided guard). A virtual stop realizes only when the
+                # quote-width-free mid breaches the SAME threshold; otherwise
+                # the row holds and the last honest mark stands, exactly like
+                # the ask-only and after-hours rules above. The booked outcome
+                # stays the marketable cost (real closes pay the spread too).
+                # Profit target and DTE/contest settlement are untouched, and
+                # the REAL book is untouched: its stop submits a live order
+                # that fills at a traded price, not a mark.
+                if close and not force and realized < 0:
+                    stop_at = credit * risk_gate.config.risk.stop_loss_multiple
+                    if mid_cost is None or mid_cost < stop_at:
+                        continue
                 status = (
                     "closed_expiry" if force
                     else ("closed_profit" if realized > 0 else "closed_stop")
