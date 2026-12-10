@@ -27,6 +27,13 @@ from selector import aggregate_max_loss
 
 logger = logging.getLogger(__name__)
 
+# D32 (2026-12-09, live from the 2026-12-10 open): virtual stops booked
+# before this date could realize pure bid/ask width on far-OTM spreads (the
+# mid-confirmation guard did not exist yet). Stops closed before this date
+# are reported separately in regret_summary so the deadline-darkness
+# headline the operator reads is not inflated by measurement artifacts.
+MID_CONFIRM_STOPS_LIVE_DATE = "2026-12-10"
+
 
 def _record_open(cycle_id: int, policy: str, cand: dict, plan, contracts: int, same_as_llm: bool) -> None:
     with db._connection() as conn, conn.cursor() as cur:
@@ -228,6 +235,15 @@ def regret_summary(
     extend-or-stop decision needs — not the cap, the halt, or the judge.
     The latch outranks both other suppressions (_skip_reasoning precedence),
     so a cycle in several sets counts as deadline first.
+
+    Era split (D32, 2026-12-10): virtual stops booked before
+    MID_CONFIRM_STOPS_LIVE_DATE could realize quote width, not price (no
+    mid confirmation yet), so the deadline totals also report
+    deadline_window_pre_mid_confirm_stop_* (those suspect stops alone) and
+    deadline_window_total_mid_confirm_usd (the headline with them removed —
+    the honest extend-or-stop input). Profit/expiry closes are not split:
+    width inflation can only DELAY a profit booking, never fake one. A
+    closed_stop row with no closed_at is legacy and counts as pre-era.
     """
     caps = capacity_cycles or set()
     halts = halted_cycles or set()
@@ -250,6 +266,7 @@ def regret_summary(
             "long_strike": float(r["long_strike"]) if r.get("long_strike") is not None else None,
             "expiration": str(r.get("expiration")),
             "status": r.get("status"),
+            "closed_at": str(r["closed_at"]) if r.get("closed_at") is not None else None,
             "taken_by_llm": bool(r.get("same_as_llm")),
             "post_deadline": r.get("cycle_id") in deadlines,
             "halted_entry": r.get("cycle_id") in halts and r.get("cycle_id") not in deadlines,
@@ -268,6 +285,15 @@ def regret_summary(
     halt_pos = [t for t in halt_rows if t["outcome_usd"] > 0]
     deadline_rows = [t for t in table if t["post_deadline"] and t["outcome_usd"] is not None]
     deadline_pos = [t for t in deadline_rows if t["outcome_usd"] > 0]
+    # D32 era split: a stop booked before mid confirmation went live could be
+    # pure quote width; missing closed_at means legacy, i.e. pre-era.
+    deadline_pre_stops = [
+        t for t in deadline_rows
+        if t["status"] == "closed_stop"
+        and (t["closed_at"] or "")[:10] < MID_CONFIRM_STOPS_LIVE_DATE
+    ]
+    deadline_pre_stop_usd = round(sum(t["outcome_usd"] for t in deadline_pre_stops), 2)
+    deadline_total_usd = round(sum(t["outcome_usd"] for t in deadline_rows), 2)
     return {
         "note": (
             "Every gate-approved candidate is virtually tracked (policy='menu'), picked or "
@@ -280,7 +306,11 @@ def regret_summary(
             "saw them either; they price the halt, not the cap and not the judge. "
             "deadline_window_* rows (post_deadline) were screened menu-only after "
             "CONTEST_END_UTC expired — the judge never saw them; they price what the latch "
-            "darkness is costing while the operator decides whether to extend."
+            "darkness is costing while the operator decides whether to extend. Stops booked "
+            f"before {MID_CONFIRM_STOPS_LIVE_DATE} (D32 mid confirmation) could realize "
+            "quote width, not price: deadline_window_total_mid_confirm_usd is the darkness "
+            "headline with those suspect stops removed — read THAT for the extend-or-stop "
+            "decision; the raw total keeps them for continuity."
         ),
         "rows": table,
         "taken_count": len(taken),
@@ -299,9 +329,14 @@ def regret_summary(
         "halt_window_positive_count": len(halt_pos),
         "halt_window_positive_total_usd": round(sum(t["outcome_usd"] for t in halt_pos), 2),
         "deadline_window_count": len(deadline_rows),
-        "deadline_window_total_usd": round(sum(t["outcome_usd"] for t in deadline_rows), 2),
+        "deadline_window_total_usd": deadline_total_usd,
         "deadline_window_positive_count": len(deadline_pos),
         "deadline_window_positive_total_usd": round(sum(t["outcome_usd"] for t in deadline_pos), 2),
+        "deadline_window_pre_mid_confirm_stop_count": len(deadline_pre_stops),
+        "deadline_window_pre_mid_confirm_stop_usd": deadline_pre_stop_usd,
+        "deadline_window_total_mid_confirm_usd": round(
+            deadline_total_usd - deadline_pre_stop_usd, 2
+        ),
     }
 
 

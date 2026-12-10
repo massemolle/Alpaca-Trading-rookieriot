@@ -2,6 +2,60 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-12-10 evening (reviewing trading day 2026-12-10 — D32's first stress
+test on a real −3% day: it passed in both directions. Theme: D33 — the
+darkness headline splits its eras.)
+
+**The day.** Broad risk-off: SPY −2.92% (gap −0.9%, range 3.15%), QQQ −3.27%,
+IWM −3.04%, XLK and GLD both −4.12%; only TLT green (+0.58%). Account
+−0.85% on the day (−$839.62), all of it the killswitch sleeve's long options
+(−$540 intraday) plus the premium buyer's −$198.5 realized — the credit
+sleeve is flat with zero positions, and the drawdown halt never tripped.
+Day 4 of the expired `CONTEST_END_UTC` latch: all 17 market-hours cycles
+skipped with menu-only screening, the judge was never called.
+
+**The regret procedure.** Ablation unchanged where it matters: lifetime rule
+−$20.10/close (n=1,423) > LLM −$28.53 (n=104) > random −$37.86; recent_7d
+(rule −$28.32 vs LLM −$53.50 on n=6) still contains zero post-latch judge
+decisions, so it is stale-position runoff, not judge evidence. Regret
+classification table: EMPTY by construction — every one of today's probe
+rows is `deadline_window` (post_deadline), the judge saw none of them. No
+pattern; the judge is not tonight's weak link. The real evidence was D32's
+first live stress test: on a genuine −3% move the SPY bull-put probes
+stopped at sane multiples (690/685P, $53 credit, booked −$78 ≈ 2.5× credit
+cost-to-close; cluster −$59.5..−$81 vs the pre-fix −$194.5..−$264.5 at
+8–10×), while today's far-OTM IWM/QQQ bear calls — short strikes 4–6% above
+a falling market, exactly the rows the width bug used to fake-stop — held
+open at −$6.5..+$15 marks. The guard fires on real breaches and holds on
+width-only ones. One day, but both failure modes exercised.
+
+**Changes made (one theme, logged as D33).** Reporting-only: `regret_summary`
+rows now carry `closed_at` (tonight I could not tell from the evening
+context which stops predated D32 — that is an observability bug in its own
+right), and the deadline block gains an era split keyed on
+`MID_CONFIRM_STOPS_LIVE_DATE = 2026-12-10`:
+`deadline_window_pre_mid_confirm_stop_{count,usd}` isolates stops booked
+before mid confirmation existed (missing `closed_at` = legacy = pre), and
+`deadline_window_total_mid_confirm_usd` is the darkness headline with those
+suspect bookings removed — the number the operator's extend-or-stop decision
+should read. Raw total unchanged for continuity; profits/expiries never
+split (width can only delay a profit booking, not fake one); `manage_open`
+and the live path untouched. New era-split test in `test_deadline_probe.py`
+(422 tests green).
+
+**Watch tomorrow.** (1) Tomorrow's `menu_regret` note + the
+`*_mid_confirm_usd` field should make the darkness figure self-explaining —
+sanity-check the subtotal catches exactly the 12-09 artifact stops. (2) The
+operator decision is now FOUR days overdue: extend `CONTEST_END_UTC`
+deliberately or disable the cron; the honest darkness cost is now cleanly
+separable from the measurement noise, so the input exists. (3) If IWM mean-
+reverts hard upward, today's probe bear calls (shorts 275–285 vs 264 close)
+are the test of whether the pipeline's short-after-oversold entries (RSI
+26.9 cited as a short reason in cycle 1278) survive a bounce — if several
+stop out, that is class-(c) pipeline evidence worth a lab look, not a
+judge problem. (4) Standing proposal unchanged: lab experiment on
+mid-confirmed REAL stops before anyone touches the live stop path.
+
 ## 2026-12-09 evening (reviewing trading day 2026-12-09 — D31's day 1: the
 probe runs and the latch-darkness number exists, but it arrived poisoned by
 quote-width stops. Theme: D32 — a virtual stop needs the mid to agree.)

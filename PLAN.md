@@ -580,3 +580,31 @@ same ask-based stop and pays real fills for it — if the live-vs-lab gap
 a lab experiment on mid-confirmed real stops, not a quiet edit. Also: the
 four 12-09 bogus bookings remain in `shadow_positions` history; tonight's
 `deadline_window_*` must be read as inflated (honest from 12-10 onward).
+
+## D33 — The darkness headline splits its eras (2026-12-10, nightly engineer)
+
+D32's first stress day validated it in both directions: on a real −3% session
+(SPY −2.92%, QQQ −3.27%) the probe's SPY bull puts stopped at sane multiples
+(e.g. 690/685P, $53 credit, booked −$78 — cost-to-close ≈ 2.5× credit, right
+at the trigger), while the far-OTM IWM/QQQ bear calls — which the fake-stop
+mechanism would have "stopped" on width any wide-quote cycle — held open at
+−$6.5..+$15 marks. Genuine breaches book, width-only breaches hold.
+
+But D32's own closing caveat stayed true: the four 12-09 width-artifact
+stops (−$194.5..−$264.5, 8–10× credit) live permanently inside
+`deadline_window_total_usd`, the single number the operator's extend-or-stop
+decision reads, and the regret rows carried no `closed_at` — so tonight's
+review could not even tell FROM THE EVENING CONTEXT which stops were booked
+under the old measurement. Fix, reporting-only, in `regret_summary`:
+each row now carries `closed_at`; a module constant
+`MID_CONFIRM_STOPS_LIVE_DATE = 2026-12-10` marks the D32 era boundary; the
+deadline summary adds `deadline_window_pre_mid_confirm_stop_{count,usd}`
+(the suspect stops alone — closed_stop before the boundary, missing
+closed_at = legacy = pre) and `deadline_window_total_mid_confirm_usd`
+(the headline with them removed — the honest operator input). Profit and
+expiry closes are never split: width inflation can only delay a profit
+booking, not fake one. The raw total is unchanged for continuity; nothing
+in the live path moved (`manage_open` untouched; `regret_summary` is only
+called by `evening_context.py`). Test: era-split case in
+`test_deadline_probe.py` pinning totals, the subtotal, the missing-
+closed_at=pre rule, and the per-row `closed_at` passthrough.

@@ -193,12 +193,13 @@ async def test_post_deadline_probe_row_still_dte_closes(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def _menu_row(cycle_id: int, *, status: str = "open", realized=None, mark=None,
-              credit: float = 100.0) -> dict:
+              credit: float = 100.0, closed_at=None) -> dict:
     return {
         "cycle_id": cycle_id, "underlying": "SPY", "direction": "bull_put",
         "short_strike": 640.0, "long_strike": 635.0, "expiration": "2026-12-18",
         "status": status, "same_as_llm": False, "credit_received": credit,
         "contracts": 1, "realized_pnl": realized, "unrealized_mark": mark,
+        "closed_at": closed_at,
     }
 
 
@@ -226,6 +227,34 @@ def test_deadline_rows_segregated_from_all_other_stats():
     assert not by_key[(4, 25.0)]["halted_entry"]
     assert not by_key[(4, 25.0)]["at_capacity"]
     assert not by_key[(1, 50.0)]["post_deadline"]
+
+
+def test_deadline_era_split_isolates_pre_mid_confirm_stops():
+    # D32 (live 2026-12-10): stops booked before mid confirmation could
+    # realize quote width. The darkness headline the operator reads must
+    # exclude them; the raw total keeps them for continuity.
+    rows = [
+        # pre-era width-artifact stop (the 12-09 pattern: ~8-10x credit)
+        _menu_row(1, status="closed_stop", realized=-264.5, credit=30.0,
+                  closed_at="2026-12-09 18:00:00+00:00"),
+        # post-era confirmed stop (sane multiple)
+        _menu_row(2, status="closed_stop", realized=-78.0, credit=53.0,
+                  closed_at="2026-12-10 15:30:00+00:00"),
+        # pre-era profit: never split — width can only delay a profit booking
+        _menu_row(3, status="closed_profit", realized=39.0,
+                  closed_at="2026-12-09 20:00:00+00:00"),
+        # legacy stop with no closed_at counts as pre-era
+        _menu_row(4, status="closed_stop", realized=-50.0),
+    ]
+    summary = shadow_book.regret_summary(rows, deadline_cycles={1, 2, 3, 4})
+    assert summary["deadline_window_count"] == 4
+    assert summary["deadline_window_total_usd"] == -353.5
+    assert summary["deadline_window_pre_mid_confirm_stop_count"] == 2
+    assert summary["deadline_window_pre_mid_confirm_stop_usd"] == -314.5
+    assert summary["deadline_window_total_mid_confirm_usd"] == -39.0
+    by_cycle = {t["cycle_id"]: t for t in summary["rows"]}
+    assert by_cycle[2]["closed_at"] == "2026-12-10 15:30:00+00:00"
+    assert by_cycle[4]["closed_at"] is None
 
 
 def test_deadline_outranks_halt_and_cap():
