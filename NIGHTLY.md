@@ -2,6 +2,68 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-12-11 evening (reviewing trading day 2026-12-11 — day 5 of the latch.
+Both of yesterday's measurement watch items resolved clean, both in the
+system's favor. Theme: no change tonight — the evidence is verification,
+not a defect.)
+
+**The day.** Mixed tape: QQQ +1.26% (range 2.09%, RV20 41%), XLK +1.21%,
+SPY +0.27%; XLE the outlier at −4.81% on 1.93× volume (gap −3.5%); IWM
+−0.37% — i.e. the mean-reversion bounce yesterday's watch item (3) was
+waiting for did NOT come. Account −$327 on the day, again none of it ours:
+killswitch −$203 intraday, premium buyer −$115, credit sleeve flat with
+zero open spreads. Day 5 of the expired `CONTEST_END_UTC` latch: all 13
+market-hours cycles (1283–1295) menu-only, the judge was never called.
+
+**The regret procedure.** Ablation: lifetime ordering unchanged (rule
+−$20.10/close n=1,423 > LLM −$28.53 n=104, ≈−$25.2 adjusted for $349
+unbooked expiry credit > random −$37.86 n=124); recent_7d is latch-era
+runoff only (LLM n=3 −$31.67 ≈ rule −$31.68, random −$42.50), zero
+post-latch judge decisions. Regret classification table: EMPTY by
+construction, fifth consecutive night — every window row is
+`deadline_window`, `dropped_positive_count` = 0. No pattern; no (b) or (c)
+class exists to accumulate one. Nothing tonight implicates judge, prompt,
+signals, or builder.
+
+**What the evidence DID show (both 12-10 watch items verified by hand).**
+(1) D33's era split is exact: the four 12-09 width-artifact stops (−264.5,
+−194.5, −231, −26) sum to −$716.0 = `deadline_window_pre_mid_confirm_stop_usd`,
+and every row in the subtotal is a 12-09 closure — nothing leaked in or
+out. Headline: raw darkness −$766 over 27 rows, honest (mid-confirm-era)
+darkness **−$50**, with 18 of 27 rows positive. The latch is costing
+roughly nothing in either direction; the operator question is decision
+hygiene, not P&L bleed. (2) All five post-D32 mid-confirmed stops booked
+at sane multiples (−$38..−$81 ≈ 2–3× credit, vs the pre-fix 8–10×) — per
+12-09's criterion, the asks WERE junk and the guard is doing its job; and
+the IWM oversold-entry bear calls it let hold all resolved `closed_profit`
+today (+$3..+$29.5). The class-(c) pipeline suspicion from 12-10 is
+closed: no evidence. (3) Funnel sanity on the holiday chains: builder
+rejections (TLT/XLE/XLF/XLK "none both OTM and liquid") are correct
+behavior — the DTE window [10, 21] puts the liquid 12-18 monthly out of
+reach by design, and every in-window expiration (12-21/22/23/24, 12-31) is
+being attempted and is genuinely thin at min OI 100. Expect thin menus
+through the holiday stretch; that is the risk cap working, not a bug.
+
+**Changes made.** None. One candidate theme (prefer-monthly expiration
+selection in `spread_builder.py`) was investigated and killed against
+`config.py` — the monthly is outside the DTE window, which is a risk cap
+I don't widen. Five straight nights of measurement fixes have left the
+instruments agreeing with each other; tonight they simply reported health.
+
+**Watch tomorrow.** (1) Operator decision now FIVE days overdue: extend
+`CONTEST_END_UTC` deliberately or disable the cron — the honest darkness
+number (−$50/27 rows) is ready and self-explaining in `menu_regret`.
+(2) QQQ probes: cycle 1284's 675/680 bear call stopped −$38 inside 90
+minutes after being sold into a +1.7% intraday rally, while the
+higher-strike re-probes (680/685, 685/690) sit open positive — one stop is
+noise, but if rally-day QQQ bear calls start stopping repeatedly while
+far-OTM re-probes profit, that's a class-(c) entry-timing question for the
+lab (short-strike distance vs day_move), not a judge question. (3) Standing
+proposal unchanged: lab experiment on mid-confirmed REAL stops (with
+slippage modeled) before anyone touches the live stop path — noting the
+lab's synthetic pricing has no bid-ask width today, so that experiment
+needs width modeling added first.
+
 ## 2026-12-10 evening (reviewing trading day 2026-12-10 — D32's first stress
 test on a real −3% day: it passed in both directions. Theme: D33 — the
 darkness headline splits its eras.)
