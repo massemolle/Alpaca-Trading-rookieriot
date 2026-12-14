@@ -10,6 +10,10 @@ contribution, cumulatively:
         rule    highest strength first (the live shadow selector's spirit)
         random  uniform, matched to the rule's trade count, seeded
         claude  masked-Claude judgment (only with --with-llm)
+  W   stop-trigger quote model on the SAME L3 events (2026-12-14, PLAN D32's
+      open real-book question): marks pay lab_real_prices' half-spread; the
+      stop fires on the marketable cost (live real-book rule) vs requiring
+      the mid to agree (shadow_book's D32 rule), per width regime.
 
 HONESTY HEADER (printed with results, per PLAN D3/D5):
 - Spread economics are Black-Scholes on a realized-vol proxy — NOT historical
@@ -54,6 +58,7 @@ sys.modules.setdefault("backtest.data", _stub)
 
 import backtest_optimize as bo  # noqa: E402  (reused, not forked)
 import black_scholes  # noqa: E402
+from lab_real_prices import entry_credit, exit_debit  # noqa: E402  (shared half-spread model)
 from alpaca_client import AlpacaClient  # noqa: E402
 from alpaca.data.timeframe import TimeFrame  # noqa: E402
 from signals.adaptive import AdaptiveIndicators  # noqa: E402
@@ -154,6 +159,101 @@ def simulate_events(events: list[tuple]) -> list:
         t = bo.simulate_trade(df, i, direction, spot, rvol,
                               PROD_PARAMS["target_delta"], PROD_PARAMS["dte_range"],
                               PROD_PARAMS["profit_target_pct"])
+        if t is not None:
+            t.symbol = symbol
+            trades.append(t)
+    return trades
+
+
+# --- W: stop-trigger quote model (2026-12-14) --------------------------------
+# bo.simulate_trade has no bid-ask width, so it cannot see the failure mode
+# D32 fixed in the virtual books and left OPEN for the real book: a stop that
+# triggers on the marketable cost (short ask - long bid) realizes quote width,
+# not price, on far-OTM small-credit spreads. These helpers graft
+# lab_real_prices' half-spread model (the repo's one width model) onto the
+# lab's BS marks so ask-triggered and mid-confirmed stops can be compared on
+# identical events. Synthetic widths: relative comparison only.
+
+def walk_width_exits(credit_usd: float, day_quotes: list[tuple], *,
+                     profit_target_pct: float, stop_loss_multiple: float,
+                     half_spread_pct: float, min_half_spread: float,
+                     mid_confirm: bool) -> tuple:
+    """First-threshold-crossing walk over ordered (day, short_mid, long_mid,
+    dte_left) quotes — simulate_real_spread's semantics (profit, then stop,
+    then expiry; every exit pays the half-spread). The stop fires on the
+    marketable cost; with mid_confirm it ALSO requires the mid cost to breach
+    (shadow_book's D32 rule — a confirmed stop still books the marketable
+    cost, since real closes pay the spread too). Returns (day, reason, pnl)."""
+    day = mark = None
+    for day, s_mid, l_mid, dte_left in day_quotes:
+        mark = exit_debit(s_mid, l_mid, half_spread_pct, min_half_spread) * 100
+        if 1 - mark / credit_usd >= profit_target_pct:
+            return day, "profit_target", credit_usd - mark
+        stop_level = credit_usd * stop_loss_multiple
+        if mark >= stop_level and (not mid_confirm or (s_mid - l_mid) * 100 >= stop_level):
+            return day, "stop", credit_usd - mark
+        if dte_left <= 1:
+            return day, "expiry", credit_usd - mark
+    return day, "data_end", credit_usd - mark  # data ends mid-trade: mark-to-last
+
+
+def simulate_trade_width(df, entry_idx: int, direction: str, spot_entry: float,
+                         realized_vol: float, *, mid_confirm: bool,
+                         half_spread_pct: float = 0.05,
+                         min_half_spread: float = 0.02):
+    """bo.simulate_trade's strikes/vol/dates with the half-spread quote model:
+    entry receives credit below the BS mids (conservative, both arms alike),
+    exits go through walk_width_exits. The only physics that differs between
+    mid_confirm True/False is the stop trigger."""
+    p = PROD_PARAMS
+    dte0 = (p["dte_range"][0] + p["dte_range"][1]) // 2
+    option_type = "put" if direction == "long" else "call"
+    short_strike = bo.strike_for_delta(spot=spot_entry, target_delta=p["target_delta"],
+                                       dte_days=dte0, volatility=realized_vol,
+                                       option_type=option_type)
+    long_strike = short_strike - bo.SPREAD_WIDTH if direction == "long" else short_strike + bo.SPREAD_WIDTH
+    s0 = bo.bs_price(spot=spot_entry, strike=short_strike, dte_days=dte0,
+                     volatility=realized_vol, option_type=option_type)
+    l0 = bo.bs_price(spot=spot_entry, strike=long_strike, dte_days=dte0,
+                     volatility=realized_vol, option_type=option_type)
+    credit_ps = entry_credit(s0, l0, half_spread_pct, min_half_spread)
+    if credit_ps <= 0:
+        return None
+    if (bo.SPREAD_WIDTH - credit_ps) * 100 > bo.NOTIONAL_EQUITY * bo.MAX_LOSS_PER_SPREAD_PCT:
+        return None  # mirrors bo.simulate_trade's per-spread cap
+    last_idx = len(df) - 1
+    quotes = []
+    for days_forward in range(1, dte0 + 1):
+        idx = entry_idx + days_forward
+        if idx > last_idx:
+            break
+        dte_left = max(dte0 - days_forward, 0.5)
+        spot_t = float(df["close"].iloc[idx])
+        quotes.append((
+            df.index[idx].date(),
+            bo.bs_price(spot=spot_t, strike=short_strike, dte_days=dte_left,
+                        volatility=realized_vol, option_type=option_type),
+            bo.bs_price(spot=spot_t, strike=long_strike, dte_days=dte_left,
+                        volatility=realized_vol, option_type=option_type),
+            dte_left,
+        ))
+    if not quotes:
+        return None
+    exit_day, reason, pnl = walk_width_exits(
+        credit_ps * 100, quotes,
+        profit_target_pct=p["profit_target_pct"],
+        stop_loss_multiple=bo.STOP_LOSS_MULTIPLE,
+        half_spread_pct=half_spread_pct, min_half_spread=min_half_spread,
+        mid_confirm=mid_confirm,
+    )
+    return bo.SimTrade("", direction, df.index[entry_idx].date(), exit_day,
+                       credit_ps, pnl, reason)
+
+
+def simulate_events_width(events: list[tuple], **kw) -> list:
+    trades = []
+    for symbol, i, direction, _strength, spot, rvol, df in events:
+        t = simulate_trade_width(df, i, direction, spot, rvol, **kw)
         if t is not None:
             t.symbol = symbol
             trades.append(t)
@@ -389,6 +489,32 @@ def main() -> None:
         results["L4 claude(masked)"] = metrics(trades)
         all_trades["L4 claude(masked)"] = trades
         print(f"L4 claude   picks={len(claude_picks):4d}  {results['L4 claude(masked)']}")
+
+    # W: stop-trigger quote model (2026-12-14). Same L3 production events,
+    # same strikes/vol; the only physics added is lab_real_prices' half-spread
+    # model. Per width regime, compare ask-triggered stops (the live real-book
+    # rule) with D32 mid-confirmed stops. Synthetic widths — relative read only.
+    # VERDICT (first run 2026-12-14, cached Aug-29 window): regime-dependent —
+    # at w5%/.02 mid-confirm wins (−$2,061/62.9% win/maxDD −$2,419 vs
+    # −$2,256/58.6%/−$2,495; 5 width-only stops avoided), at w10%/.05 it LOSES
+    # (−$5,844/maxDD −$5,880 vs −$5,216/−$5,216): with wide quotes every
+    # delayed exit still pays the spread while price risk accrues. NO live
+    # stop-path change on this evidence. Secondary finding, the headline:
+    # width alone moves L3 from +$11.11/trade to −$19.45/trade — almost
+    # exactly the live shadow book's lifetime −$20.10/close.
+    print("\nW: stop trigger vs quote width on the L3 event set "
+          "(ask-stop = live real-book rule, mid-stop = D32 confirmation):")
+    for label, kw in [
+        ("W1 ask-stop w5%/.02", dict(mid_confirm=False)),
+        ("W1 mid-stop w5%/.02", dict(mid_confirm=True)),
+        ("W2 ask-stop w10%/.05", dict(mid_confirm=False, half_spread_pct=0.10, min_half_spread=0.05)),
+        ("W2 mid-stop w10%/.05", dict(mid_confirm=True, half_spread_pct=0.10, min_half_spread=0.05)),
+    ]:
+        trades = simulate_events_width(l3_events or [], **kw)
+        results[label] = metrics(trades)
+        all_trades[label] = trades
+        stops = sum(1 for t in trades if t.exit_reason == "stop")
+        print(f"{label:22s} stops={stops:3d}  {results[label]}")
 
     spy = data.get("SPY")
     if spy is not None and len(spy) > WARMUP:

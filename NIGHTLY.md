@@ -2,6 +2,109 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-12-14 evening (reviewing trading day 2026-12-14 — day 6 of the latch.
+The judge is still unexaminable, so tonight ran the standing lab proposal
+instead: width modeling + the mid-confirmed-stop experiment. Theme: W — the
+stop trigger meets a quote model, and the live-vs-lab gap gets an owner.)
+
+**The day.** Broad risk-off on quiet volume: SPY −1.13%, QQQ −1.32% (range
+2.85%, RV20 41%), XLK −1.81%, GLD −1.55%, IWM −0.87%; only TLT green
+(+0.71%). Account −$521.07, none of it ours: killswitch −$256 intraday marks
+and −$1,589 realized, premium buyer −$187 realized; the credit sleeve is
+flat with zero open spreads. Day 6 of the expired `CONTEST_END_UTC` latch
+(2026-12-06T17:58Z): the three pre-open cycles skipped quietly, all 13
+market-hours cycles (1300–1312) menu-only, the judge was never called.
+
+**The regret procedure.** Ablation lifetime ordering unchanged (rule
+−$20.10/close n=1,423 > LLM −$28.53 n=104, ≈−$25.2 adjusted for $349
+unbooked expiry credit > random −$37.86 n=124); recent_7d is latch-era
+runoff (LLM n=1 −$12, rule n=5 −$13.6/close, random n=1 −$14 — all noise).
+Regret classification table: EMPTY by construction, sixth consecutive night
+— every window row is `deadline_window`, `dropped_positive_count` = 0. No
+pattern; nothing implicates judge, prompt, signals, or builder. Darkness
+pricing moved the operator's way: mid-confirm headline **+$39.5** over 43
+rows (was −$50/27 on 12-11), 29 of 43 positive — today's down tape resolved
+six more far-OTM bear-call probes `closed_profit` (+$3..+$27.5). The latch
+remains roughly free; the decision (now EIGHT days overdue) is hygiene, not
+P&L. 12-11's QQQ rally-day-stop watch item did not advance (no rally, no
+new stops).
+
+**Tonight's experiment (the 12-09 standing proposal, previously blocked on
+"the lab has no width model").** Hypothesis: the real book's ask-triggered
+stop realizes quote width, not price, on far-OTM small-credit spreads
+(D32's finding in the virtual books), so a mid-confirmed stop should beat
+it on total P&L without a drawdown penalty. Method: `backtest_lab.py` W
+configs — the SAME L3 production events, strikes, vol and dates as the
+ladder, with `lab_real_prices`' half-spread model (the repo's one width
+convention, optopsy-style `max(pct × leg_mid, floor)`) grafted onto the BS
+marks; entry pays the spread identically in both arms, so the only moving
+part is the stop trigger. Two width regimes; first-crossing exits mirror
+`simulate_real_spread`. Run on the cached Aug-29 window (same as every
+ladder baseline):
+
+| config (L3 events) | n | total | win | avg | maxDD | stops |
+|---|---|---|---|---|---|---|
+| L3 baseline, zero width | 116 | +$1,288.82 | .793 | +$11.11 | −$691 | — |
+| W1 ask-stop w5%/$.02 | 116 | −$2,255.66 | .586 | −$19.45 | −$2,495 | 48 |
+| W1 mid-stop w5%/$.02 | 116 | −$2,060.80 | .629 | −$17.77 | −$2,419 | 43 |
+| W2 ask-stop w10%/$.05 | 107 | −$5,215.68 | .299 | −$48.74 | −$5,216 | 75 |
+| W2 mid-stop w10%/$.05 | 107 | −$5,844.49 | .486 | −$54.62 | −$5,880 | 54 |
+
+**Decision: NO live stop-path change — the effect is width-regime-dependent.**
+At realistic ETF widths (W1) mid confirmation does what D32 promised: 5
+width-only stops avoided, +$195 total, better win rate, no drawdown
+penalty. At stressed widths (W2) it backfires (−$629, worse tail): when
+every exit pays a wide spread anyway, the early ask-stop is accidentally
+protective — delaying adds price risk without saving spread cost. Since the
+artifact stops fire precisely where legs go far OTM and the floor dominates
+(locally W2-like even when the chain is W1-tight at entry), one synthetic
+sweep cannot justify relaxing a real-money stop. Honesty caveats: BS/
+realized-vol proxy, synthetic widths, relative comparisons only; no
+fills/microstructure.
+
+**The secondary finding is the headline.** Width ALONE moves L3 from
++$11.11/trade to −$19.45/trade — almost exactly the live shadow book's
+lifetime −$20.10/close. The long-standing live-vs-lab gap (lab +$12.9/trade
+vs shadow −$20.1) now has a sufficient explanation: quote width, not signal
+decay, not the selector. Different trade sets (all-L3 vs budget-2 selector),
+so read as strong correspondence, not identity — but it reframes the
+strategy question from "why do live picks lose?" to "the edge is smaller
+than the spread it pays." That points at credit-size/width economics
+(screening already caps leg bid-ask at 12%; nothing prices TOTAL round-trip
+spread cost against expected credit), not at selection.
+
+**Changes made.** `backtest_lab.py`: W experiment (pure `walk_width_exits`
+walk + `simulate_trade_width` reusing `lab_real_prices.entry_credit`/
+`exit_debit`; 4 configs printed with the ladder, inline VERDICT comment per
+lab convention; frozen `backtest_optimize.py` untouched). New
+`tests/test_lab_width_stops.py` (5 tests: width-only breach stops ask-mode
+but holds mid-mode then settles; real breach stops both and books the
+marketable cost; profit/data_end identical both modes; flat-tape
+equivalence). 427 tests green. NOTE: Supabase persist failed in this
+session (no DB creds), so `lab_summary`/dashboard do NOT have the W run —
+results are in `state/backtest_results.json`; one credentialed
+`python backtest_lab.py` re-run persists everything.
+
+**Proposed, not touched.** (1) Measure REAL width: the journals'
+`alpaca_mcp_option_snapshot` facts and the real book's slippage column can
+estimate the actual half-spread distribution on our legs (entry-time and,
+critically, late-life far-OTM) — that measurement decides whether live
+stops sit in W1 (flip justified) or W2 (leave alone), and it needs no new
+endpoint. (2) A moneyness-dependent width model (tight near entry, floor-
+dominated far OTM) would let the lab answer the regime question in one run
+— next lab session's natural theme. (3) Round-trip spread cost vs expected
+credit as a candidate-quality input (see headline) — design only after (1)
+gives real width numbers. (4) Operator, day 8: extend `CONTEST_END_UTC` or
+disable the cron; the darkness number (+$39.5 mid-confirmed, 43 rows) is
+self-explaining and now slightly positive.
+
+**Watch tomorrow.** (1) If the team re-runs the lab with creds, confirm the
+W rows land in `lab_summary` and the dashboard /lab page renders five extra
+configs sanely. (2) QQQ rally-day-stop question still open — needs a green
+QQQ day with probes on. (3) Probe expirations start hitting Dec-21/23/24
+next week: expiry settlements will test the D31 flush carve-out's
+`closed_expiry` path at volume.
+
 ## 2026-12-11 evening (reviewing trading day 2026-12-11 — day 5 of the latch.
 Both of yesterday's measurement watch items resolved clean, both in the
 system's favor. Theme: no change tonight — the evidence is verification,
