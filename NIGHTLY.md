@@ -2,6 +2,96 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-12-28 evening (reviewing trading day 2026-12-28 — day 15 of the latch,
+first session in two weeks: the 12-15..12-27 nightly runs died at
+authentication, so tonight also settles the 12-14 watch items. Theme: make
+real quote width measurable — the 12-14 standing proposal turned out to be
+impossible with the data we journal, so instrument the funnel.)
+
+**The two-week gap first.** `previous_session.review` is an auth failure
+("login reached its time limit and cannot be renewed"), not a review — every
+nightly between 12-15 and 12-27 no-opped the same way while the external
+gate kept passing on an untouched tree (427 green each night). Nothing was
+lost but time; still, **operator:** unattended runs should use
+`claude setup-token` + `CLAUDE_CODE_OAUTH_TOKEN` (the error message's own
+suggestion) — cron/wrapper are off-limits to me, so this is a proposal, not
+a change.
+
+**The day.** Quiet holiday tape on thin volume (SPY −0.20% on 0.61× 20d
+volume, QQQ −0.31%, GLD −1.02% the biggest mover; nothing gapped more than
+~1%). Account +$542.85, none of it ours: killswitch +$354 intraday marks,
+premium buyer +$189; the credit sleeve is flat with zero open spreads and
+zero realized. Day 15 of the expired `CONTEST_END_UTC` latch
+(2026-12-06T17:58Z): every cycle menu-only, the judge was never called.
+
+**The regret procedure.** Ablation lifetime ordering unchanged (rule
+−$20.10/close n=1,423 > LLM −$28.53 n=104, ≈−$25.2 adjusted for the $349
+unbooked expiry credit, unchanged since 12-14 > random −$37.86 n=124);
+recent_7d is zero closes in EVERY arm — the latch runoff has fully drained.
+Regret classification table: EMPTY by construction, fifteenth consecutive
+dark session — every window row is `deadline_window`,
+`dropped_positive_count` = 0. No pattern; nothing implicates judge, prompt,
+signals, or builder.
+
+**Darkness pricing moved — the latch is no longer free.** Mid-confirm
+headline **+$580 over 99 rows** (69 positive), up from +$39.5/43 on 12-14,
+and the raw total now equals the mid-confirm total (no pre-D32 stops left
+in the window). Closed: 62 `closed_profit` +$969 vs 17 `closed_stop`
+−$346.5 (avg −$20.4, all sane 1–3× credit multiples — the D32 guard keeps
+doing its job); 21 open at −$42.5 of marks. Per-bucket: GLD bear_call
++$251.5/14 (13 pos) strongest, SPY/QQQ bull_put +$324/35 combined; only
+IWM bear_call negative (−$75.5 on n=3 — noise). The pipeline is visibly
+healthy in the dark; what's missing is the permission to trade it.
+**Operator, day 22 by the calendar: extend `CONTEST_END_UTC` or stop the
+cron — the darkness has now foregone ~$580 of virtual P&L in three weeks,
+and the decision is no longer hygiene-only.**
+
+**12-14 watch items, settled.** (1) W-experiment rows are still NOT in
+`lab_summary` (last persisted run 2026-08-30) — the credentialed
+`python backtest_lab.py` re-run never happened; results remain only in
+`state/backtest_results.json`. (2) QQQ rally-day-stop question: still open,
+no qualifying green-QQQ day with probes on (QQQ −0.31% today). (3) D31
+`closed_expiry` at volume: **moot by construction** — every dark-window row
+exited at target or stop days before expiration (all open rows carry Jan
+expirations; the DTE window [10,21] means post-latch probes never held a
+Dec expiry), and `expiry_unbooked` is unchanged at 5/$349. No stale opens;
+nothing to test until a probe actually survives to settlement.
+
+**Tonight's change: instrument real quote width.** Verified tonight: the
+journals carry NO per-leg quotes — the only option-quote fact is
+`{TKR}_CREDIT_EST`, `(short mid − long mid) × 100`, which destroys the
+width — so 12-14's standing proposal (1) ("measure REAL width from the
+journals") is impossible retroactively. The builder HAS both legs' bid/ask
+in hand at plan time and discarded them. Fixed minimally: `SpreadPlan`
+gains `short_leg_width`/`long_leg_width` (quoted ask−bid, $/share, None
+when a quote is one-sided), captured from the exact snapshots the mids come
+from; `find_candidates` journals `{TKR}_ROUND_TRIP_WIDTH_EST` =
+`(short width + long width) × 100` — the quoted cost of crossing both
+legs' full spread once over an entry+exit round trip — omitted (never
+zeroed) when a width is unknown. Menu-only cycles use the same assembly, so
+the distribution accrues during the latch for free, every 30 minutes.
+Deliberately NOT added to the reasoner prompt glossary: tune-reasoner-prompt
+requires a regret pattern, the fact is self-describing via its derivation,
+and the judge is latched off anyway — prompt guidance (and any use as a
+candidate-quality input, 12-14 proposal (3)) waits until the measured
+distribution says which width regime live stops actually sit in.
+`tests/test_round_trip_width_fact.py` (6 tests) pins the capture, the
+fact's arithmetic, the omission path, and that legacy/fixture plans read as
+width-unknown. 433 tests green.
+
+**Watch tomorrow.** (1) Tomorrow's journals should show
+`ROUND_TRIP_WIDTH_EST` on every candidate — read the first distribution
+from the evening context; after ~a week, compare it against the W1
+(5%/$.02) vs W2 (10%/$.05) half-spread regimes to decide the 12-14
+mid-confirmed-stop flip with data instead of synthetic widths. The one gap
+this instrumentation does NOT close: late-life far-OTM width (where the
+artifact stops fired) — entry-time widths only; if entry widths land firmly
+W1, that gap is the next measurement to design. (2) Operator items, in
+order: nightly auth token, CONTEST_END_UTC decision (now priced at ~$580
+foregone), credentialed lab re-run to persist the W rows. (3) IWM
+bear_call stays on the noise ledger — flag only if the negative bucket
+persists as rows accumulate.
+
 ## 2026-12-14 evening (reviewing trading day 2026-12-14 — day 6 of the latch.
 The judge is still unexaminable, so tonight ran the standing lab proposal
 instead: width modeling + the mid-confirmed-stop experiment. Theme: W — the

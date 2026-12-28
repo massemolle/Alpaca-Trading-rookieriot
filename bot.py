@@ -732,6 +732,21 @@ async def find_candidates(
             {"fact_id": f"{tkr}_DTE", "value": (plan.expiration - today).days, "as_of": as_of,
              "source": "computed", "quality": "computed", "derivation": "expiration - today, in code"},
         ]
+        # Real-width measurement (2026-12-28): the 12-14 lab session showed
+        # quote width alone explains the live-vs-lab P&L gap, but no journal
+        # fact carried the legs' actual bid-ask — mid-derived CREDIT_EST
+        # destroys the width. Journaled on every candidate (menu-only cycles
+        # included) so the evening review can build the real entry-width
+        # distribution that decides the W1-vs-W2 stop-regime question.
+        if plan.short_leg_width is not None and plan.long_leg_width is not None:
+            facts.append(
+                {"fact_id": f"{tkr}_ROUND_TRIP_WIDTH_EST",
+                 "value": round((plan.short_leg_width + plan.long_leg_width) * 100, 2),
+                 "as_of": as_of,
+                 "source": "alpaca_mcp_option_snapshot", "quality": "indicative_delayed",
+                 "derivation": "(short leg ask-bid + long leg ask-bid) x 100, per contract "
+                               "— quoted cost of crossing both legs' full spread once over "
+                               "an entry+exit round trip, at entry-time quotes"})
         # Live-tape facts (2026-11-25): signals come from daily bars and are
         # blind to the current session — on back-to-back gap-reversal days
         # the judge argued trade direction from yesterday's trend while the

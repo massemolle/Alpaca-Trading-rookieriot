@@ -68,6 +68,13 @@ class SpreadPlan:
     long_symbol: str
     credit_estimate: float
     max_loss: float
+    # Quoted ask−bid of each chosen leg at build time, $ per share (None when
+    # the snapshot had no two-sided quote). The 2026-12-14 lab session showed
+    # quote width alone moves lab L3 from +$11/trade to the shadow book's
+    # −$20/trade, but nothing downstream recorded REAL widths — journals only
+    # kept mid-derived credit, so the width distribution was unmeasurable.
+    short_leg_width: float | None = None
+    long_leg_width: float | None = None
 
 
 def _mid_from_snapshot(snap: dict) -> float | None:
@@ -78,6 +85,14 @@ def _mid_from_snapshot(snap: dict) -> float | None:
     if bid is None or ask is None:
         return None
     return (float(bid) + float(ask)) / 2
+
+
+def _width_from_snapshot(snap: dict) -> float | None:
+    quote = snap.get("latestQuote") or {}
+    bid, ask = quote.get("bp"), quote.get("ap")
+    if bid is None or ask is None:
+        return None
+    return float(ask) - float(bid)
 
 
 LONG_LEG_MAX_SPREAD_PCT = 0.25
@@ -432,6 +447,7 @@ async def _build_for_expiration(
     # candidate's long is already in the snapshot batch.
     short_contract = long_contract = None
     short_mid = long_mid = None
+    short_width = long_width = None
     # Tally WHY each liquid short was skipped so the all-skipped failure
     # message can name the dominant cause: "long leg illiquid" points at the
     # liquidity thresholds, "held-leg collision" at another sleeve's position
@@ -491,7 +507,8 @@ async def _build_for_expiration(
                         ticker, cand_long["symbol"])
             _skip("long leg illiquid")
             continue
-        s_mid = _mid_from_snapshot(snap_by_symbol.get(cand["symbol"], {}))
+        cand_short_snap = snap_by_symbol.get(cand["symbol"], {})
+        s_mid = _mid_from_snapshot(cand_short_snap)
         l_mid = _mid_from_snapshot(cand_long_snap)
         if s_mid is None or l_mid is None:
             logger.info("Missing quotes for %s %s/%s, trying next short",
@@ -500,6 +517,8 @@ async def _build_for_expiration(
             continue
         short_contract, long_contract = cand, cand_long
         short_mid, long_mid = s_mid, l_mid
+        short_width = _width_from_snapshot(cand_short_snap)
+        long_width = _width_from_snapshot(cand_long_snap)
         break
 
     if short_contract is None:
@@ -560,4 +579,6 @@ async def _build_for_expiration(
         long_symbol=long_contract["symbol"],
         credit_estimate=credit_estimate,
         max_loss=max_loss,
+        short_leg_width=short_width,
+        long_leg_width=long_width,
     )
