@@ -213,6 +213,20 @@ def _split_probe_cycles(rows: list[dict]) -> tuple[set, set, set]:
 def main() -> None:
     s = db._schema()
     with db._connection() as conn, conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        # Menu rows first: their cycles' journals carry the real entry-time
+        # quote widths (ROUND_TRIP_WIDTH_EST, journaled from 2026-12-29 on)
+        # that regret_summary needs to bound the mid-marked darkness headline
+        # with what the same trades would have paid crossing real quotes.
+        menu_rows = _q(cur, f"""select * from {s}.shadow_positions where policy='menu'
+                                order by opened_at desc limit 100""")
+        menu_cycles = sorted({r["cycle_id"] for r in menu_rows if r.get("cycle_id") is not None})
+        width_journals: list[dict] = []
+        if menu_cycles:
+            cur.execute(
+                f"select cycle_id, candidates from {s}.decision_journal where cycle_id = any(%s)",
+                (menu_cycles,),
+            )
+            width_journals = [dict(r) for r in cur.fetchall()]
         ctx = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
             # A full session is 15 half-hour cycles (13:30-20:30Z), and the
@@ -239,8 +253,7 @@ def main() -> None:
                             where policy in ('shadow','random')"""),
             ),
             "menu_regret": shadow_book.regret_summary(
-                _q(cur, f"""select * from {s}.shadow_positions where policy='menu'
-                            order by opened_at desc limit 100"""),
+                menu_rows,
                 # D26/D29/deadline: cycles screened menu-only (at the
                 # concurrent cap, under the drawdown halt, or after the
                 # contest deadline). A 'skipped' decision with a non-empty
@@ -253,6 +266,7 @@ def main() -> None:
                         where decision = 'skipped'
                         and jsonb_array_length(candidates) > 0""")
                 ),
+                entry_widths=shadow_book.entry_widths_from_journals(width_journals),
             ),
             "snapshots_recent": _q(cur, f"select * from {s}.account_snapshots order by snapshot_at desc limit 10"),
             "lab_summary": _q(cur, f"select * from {s}.lab_summary order by id"),

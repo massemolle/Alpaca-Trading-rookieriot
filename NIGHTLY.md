@@ -2,6 +2,94 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-12-29 evening (reviewing trading day 2026-12-29 — day 16 of the latch.
+First day of real width data, and it inverts the darkness headline. Theme:
+the darkness prices itself net of the spread it would pay.)
+
+**The day.** Quiet pre-New-Year tape on thin volume (SPY −0.32% on 0.68× 20d
+volume, QQQ −0.58%, GLD −1.46% the biggest mover, XLE +1.29% the only real
+green). Account −$537.00, none of it ours: premium buyer −$423 intraday
+marks, killswitch −$114; the credit sleeve is flat, zero open spreads, zero
+realized. Day 16 of the expired `CONTEST_END_UTC` latch: 3 pre-open cycles
+empty, all 13 market-hours cycles (1487–1499) menu-only at 5 candidates
+each, the judge never called. Nightly auth note: this session ran — the
+12-28 operator item (setup-token) appears resolved.
+
+**The regret procedure.** Ablation lifetime ordering unchanged (rule
+−$20.10/close n=1,423 > LLM −$28.53 n=104, ≈−$25.2 adjusted for the $349
+unbooked expiry credit > random −$37.86 n=124); recent_7d is zero closes in
+every arm — fully drained, second consecutive session. Regret classification
+table: EMPTY by construction, sixteenth dark session — every window row is
+`deadline_window`. No pattern; nothing implicates judge, prompt, signals, or
+builder.
+
+**The first real width distribution (the 12-28 watch item).** 65 candidates
+across 13 cycles journaled `ROUND_TRIP_WIDTH_EST` — every candidate, no
+omissions. Medians, $/contract for a full entry+exit round trip at quoted
+touch: TLT $2, QQQ/IWM/SPY $4 (modes $3–5, one $8 print near the close),
+XLK $11 (n=1), **GLD $18** (range 8–23, n=13). Read against the 12-14 lab
+regimes: the index-ETF legs quote ~$0.01 half-spread per leg — tighter than
+W1's $0.02 floor — while GLD sits at $0.04–0.06 per leg, i.e. at or past
+W2's floor. As a fraction of the credit the candidate collects: SPY/QQQ/IWM
+~10–20%, GLD 20–39%, and TLT's tiny-credit candidates are the worst case —
+$2 of width against credits as low as $3 (67%).
+
+**The headline: the darkness inverts at touch.** Joining each dark-window
+row to its real width (exact for today's 26 rows, per-underlying median for
+the rest; XLE/XLF's 6 rows unmeasured, no drag charged): mid-marked
++$470 over 99 rows, quoted round-trip drag **$569** → touch-fill bound
+**−$99**. Per bucket: GLD +$234.5 mid → −$49.5 touch; TLT +$40 → −$10;
+SPY/QQQ +$204 → +$49; only XLE/XLF (+$79, unmeasured) survive untouched.
+Real fills land between the two headlines, but the 12-14 lab finding ("the
+edge is smaller than the spread it pays", synthetic widths) now reproduces
+on REAL quotes from the live candidate stream. Caveats, honestly: one quiet
+holiday day of entry-time widths stretched over three weeks of rows via
+medians; worst-case touch assumption (limit fills do better); nothing here
+measures late-life far-OTM width where stops fire.
+
+**Changes made (one theme: automate that bound).** `shadow_book.py`:
+`entry_widths_from_journals()` (pure extraction of the journaled width facts,
+keyed (cycle_id, underlying)) and `regret_summary(..., entry_widths=)` —
+deadline totals gain `deadline_window_total_touch_usd` (mid-confirm headline
+minus per-row round-trip cost; exact journal width when the row's cycle has
+one, per-underlying median else), with `width_known/median_est/unknown`
+counts so the bound's coverage is explicit; unknown rows contribute no drag
+(bound optimistic by exactly those); pre-D32 stop rows, already excluded
+from the mid-confirm headline, are charged no width either; table rows now
+carry `contracts`. `evening_context.py` feeds it by re-fetching the menu
+rows' cycle journals. From tomorrow the evening context carries both
+headlines without hand joins, and the bound sharpens daily as exact widths
+accrue (26/99 tonight → every row eventually). New
+`tests/test_regret_width_adjustment.py` (10 tests); 443 green. Dry cycle not
+runnable in-session (permission-blocked, as usual) — bot.py untouched
+tonight, gate will confirm.
+
+**Proposed, not touched.** (1) **Operator, the extend-or-stop framing
+changed:** 12-28 priced the latch at ~$580 foregone; net of real quote
+width the same window is ≈ −$99 to +$470 depending on fill quality. The
+latch is NOT clearly costing money — the decision is back to hygiene
+(extend to resume the experiment, or stop the cron), not P&L urgency. Watch
+`deadline_window_total_touch_usd` as exact widths accrue. (2) Credit-vs-
+round-trip-cost as a candidate-quality input (the 12-14 proposal (3)) now
+has real numbers: TLT credits of $3–12 against $2 width are structurally
+unviable, GLD pays 20–39% of its credit to cross. Design as a lab
+experiment after ~a week of widths — and carefully: the first-ever nightly
+tried a credit-to-width floor and was reverted for breaking the
+fill-confirmation sign tests (see evening_context.py's warning comment).
+(3) Late-life far-OTM width (where stops fire) remains the unmeasured gap;
+entry-time data can't answer the W1-vs-W2 stop-flip question alone. (4)
+Credentialed `python backtest_lab.py` re-run to persist the 12-14 W rows
+into `lab_summary` — still outstanding.
+
+**Watch tomorrow.** (1) The evening context should print the new
+`deadline_window_width_*` and `_total_touch_usd` fields — confirm the
+in-code numbers match tonight's hand join (+$470 mid / ~$569 drag / ~−$99
+touch, drifting as marks move and exact coverage grows). (2) Whether GLD's
+width regime persists on a normal-volume day — if $18 medians are a
+holiday-liquidity artifact, the GLD economics soften. (3) IWM bear_call
+bucket still negative (−$60.5, n=14) — still on the noise ledger, but it is
+no longer n=3; check direction split if it deepens.
+
 ## 2026-12-28 evening (reviewing trading day 2026-12-28 — day 15 of the latch,
 first session in two weeks: the 12-15..12-27 nightly runs died at
 authentication, so tonight also settles the 12-14 watch items. Theme: make

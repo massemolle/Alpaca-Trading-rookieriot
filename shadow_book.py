@@ -15,9 +15,11 @@ as execution quality on the live book.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import random
+import statistics
 from datetime import date, datetime, timedelta, timezone
 
 import db
@@ -203,11 +205,43 @@ def open_menu_book(
         logger.exception("menu book open failed (non-fatal)")
 
 
+def entry_widths_from_journals(journal_rows: list[dict]) -> dict[tuple[int, str], float]:
+    """(cycle_id, underlying) -> journaled {TKR}_ROUND_TRIP_WIDTH_EST, $/contract.
+
+    Pure extraction from decision_journal rows ({cycle_id, candidates}); the
+    width fact exists only from 2026-12-29 on (the 12-28 instrumentation), so
+    older cycles simply contribute nothing. Accepts candidates as a parsed
+    list or a JSON string; malformed rows are skipped, never raised on.
+    """
+    out: dict[tuple[int, str], float] = {}
+    suffix = "_ROUND_TRIP_WIDTH_EST"
+    for row in journal_rows or []:
+        cyc = row.get("cycle_id")
+        cands = row.get("candidates")
+        if isinstance(cands, str):
+            try:
+                cands = json.loads(cands)
+            except (TypeError, ValueError):
+                continue
+        if cyc is None or not isinstance(cands, list):
+            continue
+        for cand in cands:
+            for fact in (cand or {}).get("facts") or []:
+                fid = str(fact.get("fact_id") or "")
+                if fid.endswith(suffix) and fact.get("value") is not None:
+                    try:
+                        out[(cyc, fid[: -len(suffix)])] = float(fact["value"])
+                    except (TypeError, ValueError):
+                        pass
+    return out
+
+
 def regret_summary(
     menu_rows: list[dict],
     capacity_cycles: set[int] | None = None,
     halted_cycles: set[int] | None = None,
     deadline_cycles: set[int] | None = None,
+    entry_widths: dict[tuple[int, str], float] | None = None,
 ) -> dict:
     """Pure regret computation for the evening context.
 
@@ -244,10 +278,28 @@ def regret_summary(
     the honest extend-or-stop input). Profit/expiry closes are not split:
     width inflation can only DELAY a profit booking, never fake one. A
     closed_stop row with no closed_at is legacy and counts as pre-era.
+
+    Width bound (2026-12-29): the virtual books fill at mid, but a real fill
+    would cross real quotes. entry_widths maps (cycle_id, underlying) to the
+    journaled {TKR}_ROUND_TRIP_WIDTH_EST — the quoted cost, $/contract, of
+    crossing both legs' full spread once over an entry+exit round trip. The
+    deadline totals gain deadline_window_total_touch_usd = the mid-confirm
+    headline minus that round-trip cost per row (exact journal width when the
+    row's own cycle journaled one, the per-underlying median of all supplied
+    widths otherwise) — the worst-case touch-fill bound; a real fill lands
+    between the mid headline and this. Rows whose underlying has no measured
+    width at all contribute no drag (counted in
+    deadline_window_width_unknown_count — the bound is optimistic by exactly
+    those rows).
     """
     caps = capacity_cycles or set()
     halts = halted_cycles or set()
     deadlines = deadline_cycles or set()
+    widths = entry_widths or {}
+    width_medians = {
+        u: statistics.median(ws)
+        for u, ws in _group_widths_by_underlying(widths).items()
+    }
     table = []
     for r in menu_rows:
         credit = float(r["credit_received"])
@@ -267,6 +319,7 @@ def regret_summary(
             "expiration": str(r.get("expiration")),
             "status": r.get("status"),
             "closed_at": str(r["closed_at"]) if r.get("closed_at") is not None else None,
+            "contracts": contracts,
             "taken_by_llm": bool(r.get("same_as_llm")),
             "post_deadline": r.get("cycle_id") in deadlines,
             "halted_entry": r.get("cycle_id") in halts and r.get("cycle_id") not in deadlines,
@@ -294,6 +347,31 @@ def regret_summary(
     ]
     deadline_pre_stop_usd = round(sum(t["outcome_usd"] for t in deadline_pre_stops), 2)
     deadline_total_usd = round(sum(t["outcome_usd"] for t in deadline_rows), 2)
+    # Width bound (2026-12-29): what the mid-marked darkness would have paid
+    # crossing real quotes — exact per-row width when the row's own cycle
+    # journaled one, per-underlying median of supplied widths otherwise.
+    width_known = width_est = width_unknown = 0
+    round_trip_cost = 0.0
+    pre_stop_ids = {id(t) for t in deadline_pre_stops}
+    for t in deadline_rows:
+        if id(t) in pre_stop_ids:
+            # excluded from the mid-confirm headline, so no width drag either
+            continue
+        w = widths.get((t["cycle_id"], t["underlying"]))
+        if w is not None:
+            width_known += 1
+        else:
+            w = width_medians.get(t["underlying"])
+            if w is None:
+                width_unknown += 1
+                continue
+            width_est += 1
+        round_trip_cost += w * t["contracts"]
+    deadline_mid_confirm_usd = round(deadline_total_usd - deadline_pre_stop_usd, 2)
+    deadline_touch_usd = (
+        round(deadline_mid_confirm_usd - round_trip_cost, 2)
+        if (width_known + width_est) else None
+    )
     return {
         "note": (
             "Every gate-approved candidate is virtually tracked (policy='menu'), picked or "
@@ -310,7 +388,12 @@ def regret_summary(
             f"before {MID_CONFIRM_STOPS_LIVE_DATE} (D32 mid confirmation) could realize "
             "quote width, not price: deadline_window_total_mid_confirm_usd is the darkness "
             "headline with those suspect stops removed — read THAT for the extend-or-stop "
-            "decision; the raw total keeps them for continuity."
+            "decision; the raw total keeps them for continuity. Virtual fills are mids: "
+            "deadline_window_total_touch_usd re-prices the mid-confirm headline as if every "
+            "entry+exit crossed the journaled real quotes (ROUND_TRIP_WIDTH_EST; exact per "
+            "row when its cycle journaled one, per-underlying median else) — the worst-case "
+            "bound; real fills land between the two headlines. width_unknown rows "
+            "contribute no drag, so the bound is optimistic by exactly those."
         ),
         "rows": table,
         "taken_count": len(taken),
@@ -334,10 +417,22 @@ def regret_summary(
         "deadline_window_positive_total_usd": round(sum(t["outcome_usd"] for t in deadline_pos), 2),
         "deadline_window_pre_mid_confirm_stop_count": len(deadline_pre_stops),
         "deadline_window_pre_mid_confirm_stop_usd": deadline_pre_stop_usd,
-        "deadline_window_total_mid_confirm_usd": round(
-            deadline_total_usd - deadline_pre_stop_usd, 2
-        ),
+        "deadline_window_total_mid_confirm_usd": deadline_mid_confirm_usd,
+        "deadline_window_width_known_count": width_known,
+        "deadline_window_width_median_est_count": width_est,
+        "deadline_window_width_unknown_count": width_unknown,
+        "deadline_window_round_trip_cost_usd": round(round_trip_cost, 2),
+        "deadline_window_total_touch_usd": deadline_touch_usd,
     }
+
+
+def _group_widths_by_underlying(
+    widths: dict[tuple[int, str], float],
+) -> dict[str, list[float]]:
+    grouped: dict[str, list[float]] = {}
+    for (_cyc, underlying), w in widths.items():
+        grouped.setdefault(underlying, []).append(w)
+    return grouped
 
 
 def ablation_totals(
