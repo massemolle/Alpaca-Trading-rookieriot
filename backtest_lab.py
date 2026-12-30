@@ -14,6 +14,10 @@ contribution, cumulatively:
       open real-book question): marks pay lab_real_prices' half-spread; the
       stop fires on the marketable cost (live real-book rule) vs requiring
       the mid to agree (shadow_book's D32 rule), per width regime.
+  F   credit-to-width viability floor on the SAME L3 events (2026-12-30):
+      W's width physics with mid-confirmed stops, skipping candidates whose
+      MID credit is under k x the entry round-trip width (the live
+      CREDIT_EST-vs-ROUND_TRIP_WIDTH_EST comparison), k in {3, 5}.
 
 HONESTY HEADER (printed with results, per PLAN D3/D5):
 - Spread economics are Black-Scholes on a realized-vol proxy — NOT historical
@@ -174,6 +178,28 @@ def simulate_events(events: list[tuple]) -> list:
 # lab's BS marks so ask-triggered and mid-confirmed stops can be compared on
 # identical events. Synthetic widths: relative comparison only.
 
+def round_trip_width_est(short_mid: float, long_mid: float,
+                         half_spread_pct: float, min_half_spread: float) -> float:
+    """Per-share quoted cost of crossing both legs' full bid-ask once over an
+    entry+exit round trip — the lab mirror of the live journal fact
+    {TKR}_ROUND_TRIP_WIDTH_EST (bot.py: (short ask-bid + long ask-bid) x 100,
+    here per share: a leg's full width is 2 x its half-spread)."""
+    hs_s = max(min_half_spread, short_mid * half_spread_pct)
+    hs_l = max(min_half_spread, long_mid * half_spread_pct)
+    return 2.0 * (hs_s + hs_l)
+
+
+def passes_credit_width_floor(short_mid: float, long_mid: float,
+                              half_spread_pct: float, min_half_spread: float,
+                              min_credit_to_width: float) -> bool:
+    """Viability floor on the MID credit vs the round-trip width — exactly the
+    two numbers a live filter would compare (CREDIT_EST vs
+    ROUND_TRIP_WIDTH_EST, both mid/quote-derived at entry), so a lab verdict
+    transfers to the live semantics rather than to the width-adjusted fill."""
+    return (short_mid - long_mid) >= min_credit_to_width * round_trip_width_est(
+        short_mid, long_mid, half_spread_pct, min_half_spread)
+
+
 def walk_width_exits(credit_usd: float, day_quotes: list[tuple], *,
                      profit_target_pct: float, stop_loss_multiple: float,
                      half_spread_pct: float, min_half_spread: float,
@@ -200,7 +226,8 @@ def walk_width_exits(credit_usd: float, day_quotes: list[tuple], *,
 def simulate_trade_width(df, entry_idx: int, direction: str, spot_entry: float,
                          realized_vol: float, *, mid_confirm: bool,
                          half_spread_pct: float = 0.05,
-                         min_half_spread: float = 0.02):
+                         min_half_spread: float = 0.02,
+                         min_credit_to_width: float = 0.0):
     """bo.simulate_trade's strikes/vol/dates with the half-spread quote model:
     entry receives credit below the BS mids (conservative, both arms alike),
     exits go through walk_width_exits. The only physics that differs between
@@ -218,6 +245,9 @@ def simulate_trade_width(df, entry_idx: int, direction: str, spot_entry: float,
                      volatility=realized_vol, option_type=option_type)
     credit_ps = entry_credit(s0, l0, half_spread_pct, min_half_spread)
     if credit_ps <= 0:
+        return None
+    if min_credit_to_width > 0 and not passes_credit_width_floor(
+            s0, l0, half_spread_pct, min_half_spread, min_credit_to_width):
         return None
     if (bo.SPREAD_WIDTH - credit_ps) * 100 > bo.NOTIONAL_EQUITY * bo.MAX_LOSS_PER_SPREAD_PCT:
         return None  # mirrors bo.simulate_trade's per-spread cap
@@ -515,6 +545,42 @@ def main() -> None:
         all_trades[label] = trades
         stops = sum(1 for t in trades if t.exit_reason == "stop")
         print(f"{label:22s} stops={stops:3d}  {results[label]}")
+
+    # F: credit-to-width viability floor (2026-12-30). Same L3 events, same
+    # width physics as W, mid-confirmed stops (the better stop rule at W1);
+    # the only change is skipping candidates whose MID credit is under
+    # k x the entry round-trip width — the exact comparison a live filter
+    # would make between the journaled CREDIT_EST and ROUND_TRIP_WIDTH_EST
+    # facts. Motivation: two days of real widths (12-29/12-30) show TLT/SPY
+    # candidates paying 25–50% of their credit to cross and GLD 30–86%, and
+    # the dark-window menu book is net-negative at touch (−$861 over 92
+    # priced rows on 12-30). Compare each F row against the SAME-regime
+    # "mid-stop" W baseline: the floor must improve total AND avg per trade
+    # without materially worse drawdown, else it stays out of live code.
+    # VERDICT (first run 2026-12-30, cached Aug-29 window): NOT adopted —
+    # at w5%/.02 k=3 keeps 59/116 trades, total −$1,249 vs −$2,061 and maxDD
+    # −$1,424 vs −$2,419 (proportional to volume), but avg/trade WORSENS
+    # (−$21.17 vs −$17.77): with width ∝ price, high-ratio survivors are the
+    # nearer-the-money, bigger-stop candidates — the floor is a volume knob
+    # here, not a selector. k=5 keeps 4 trades; at w10%/.05 nothing passes.
+    # The lab physics can't express cross-underlying liquidity (real quotes:
+    # GLD ~$21/contract round trip vs SPY ~$2 at similar credits), so the
+    # live question stays with shadow_book's deadline_window_floor_* forward
+    # A/B on journaled real widths. Re-judge there, not here.
+    print("\nF: credit-to-width floor on the same L3 events "
+          "(vs the same-regime W mid-stop baseline):")
+    for label, kw in [
+        ("F w5%/.02 credit>=3xW", dict(mid_confirm=True, min_credit_to_width=3.0)),
+        ("F w5%/.02 credit>=5xW", dict(mid_confirm=True, min_credit_to_width=5.0)),
+        ("F w10%/.05 credit>=3xW", dict(mid_confirm=True, half_spread_pct=0.10,
+                                        min_half_spread=0.05, min_credit_to_width=3.0)),
+        ("F w10%/.05 credit>=5xW", dict(mid_confirm=True, half_spread_pct=0.10,
+                                        min_half_spread=0.05, min_credit_to_width=5.0)),
+    ]:
+        trades = simulate_events_width(l3_events or [], **kw)
+        results[label] = metrics(trades)
+        all_trades[label] = trades
+        print(f"{label:23s} n={len(trades):4d}  {results[label]}")
 
     spy = data.get("SPY")
     if spy is not None and len(spy) > WARMUP:

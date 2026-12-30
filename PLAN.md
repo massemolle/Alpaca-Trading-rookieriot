@@ -608,3 +608,44 @@ in the live path moved (`manage_open` untouched; `regret_summary` is only
 called by `evening_context.py`). Test: era-split case in
 `test_deadline_probe.py` pinning totals, the subtotal, the missing-
 closed_at=pre rule, and the per-row `closed_at` passthrough.
+
+## D34 — The floor is priced before it filters; the dark ledger must not truncate (2026-12-30, nightly engineer)
+
+Two days of journaled real entry widths (12-29/12-30) put numbers on the
+12-14 lab finding: small-credit candidates pay 25–50% of their credit in
+quoted round-trip spread (SPY $4–9 credits vs $2–4 width, TLT likewise) and
+GLD pays 30–86% (median width $21/contract on 12-30, confirming 12-29's $18
+— two thin-volume days, still unrefuted). The obvious response — a candidate
+viability floor, credit ≥ k × round-trip width — was tried TWO ways tonight,
+neither touching live code:
+
+1. **Lab F rungs** (`backtest_lab.py`): same L3 events as the W section,
+   same width physics, mid-confirmed stops, skipping candidates whose MID
+   credit (the live CREDIT_EST semantics) is under k × entry round-trip
+   width. VERDICT: not adopted. At w5%/.02, k=3 keeps 59/116 trades and cuts
+   total loss/drawdown roughly in proportion to volume (−$1,249/−$1,424 vs
+   baseline −$2,061/−$2,419) but WORSENS avg/trade (−$21.17 vs −$17.77):
+   with synthetic width ∝ price, the floor's survivors are just the
+   nearer-the-money bigger-stop candidates. The lab cannot express
+   cross-underlying liquidity (GLD $21 vs SPY $2 at similar credits), which
+   is the actual live question — so the lab is the wrong judge here.
+2. **Forward A/B on real quotes** (`shadow_book.regret_summary`): new
+   `deadline_window_floor_*` fields partition the width-priced dark-window
+   rows by `CREDIT_TO_WIDTH_FLOOR = 3.0` (pass = booked mid credit ≥ 3 ×
+   round-trip width) and report each side's count, mid total, and touch
+   total. Analysis-only; accrues daily while the latch keeps the books dark.
+   Adopt a live filter only if the fail side is persistently the loser at
+   touch pricing over ≥ a week of rows; rows also now carry `credit_usd`.
+
+Separately, a measurement bug the same review caught: `evening_context.py`
+fetched menu rows with `limit 100`, and on 12-30 the dark ledger hit it
+(~35 menu opens/day since widths made strikes shift intraday) — the oldest
+rows, including every pre-D32 stop, silently fell out, and the
+extend-or-stop headline swung +$470 → −$233 partly from survivorship
+truncation (its era-split read 0 BECAUSE the suspect rows were the oldest).
+Limit raised to 500; the dropped rows are still in the DB, so the 12-31
+context self-heals and its headline will jump back — read 12-30's numbers
+as clipped, and anchor the query on CONTEST_END_UTC if the latch outlives
+~2 more weeks. Tests: `tests/test_credit_width_floor.py` (9 cases: lab
+helper math, floor boundary, split classification/exclusions, credit
+passthrough).

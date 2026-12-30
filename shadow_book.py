@@ -36,6 +36,15 @@ logger = logging.getLogger(__name__)
 # headline the operator reads is not inflated by measurement artifacts.
 MID_CONFIRM_STOPS_LIVE_DATE = "2026-12-10"
 
+# Analysis-only (2026-12-30): the credit-to-width viability floor under
+# evaluation for the candidate pipeline (a candidate is "floor-pass" when its
+# booked mid credit is at least this multiple of its round-trip quote width,
+# both $/contract). Used ONLY to partition the dark-window regret totals into
+# a forward pass-vs-fail A/B so the filter decision accrues real-quote
+# evidence daily — nothing live filters on it. Keep in sync with the lab's F
+# rungs (backtest_lab.py) when the candidate value changes.
+CREDIT_TO_WIDTH_FLOOR = 3.0
+
 
 def _record_open(cycle_id: int, policy: str, cand: dict, plan, contracts: int, same_as_llm: bool) -> None:
     with db._connection() as conn, conn.cursor() as cur:
@@ -291,6 +300,13 @@ def regret_summary(
     width at all contribute no drag (counted in
     deadline_window_width_unknown_count — the bound is optimistic by exactly
     those rows).
+
+    Floor A/B (2026-12-30): deadline_window_floor_* splits those same
+    width-priced rows by CREDIT_TO_WIDTH_FLOOR (pass = booked mid credit >=
+    floor x round-trip width, both $/contract) and reports each side's count,
+    mid total, and touch total — the forward evidence for the proposed
+    candidate-viability filter, accruing daily while the latch keeps the
+    books dark. Analysis-only: no live path reads it.
     """
     caps = capacity_cycles or set()
     halts = halted_cycles or set()
@@ -320,6 +336,7 @@ def regret_summary(
             "status": r.get("status"),
             "closed_at": str(r["closed_at"]) if r.get("closed_at") is not None else None,
             "contracts": contracts,
+            "credit_usd": round(credit, 2),
             "taken_by_llm": bool(r.get("same_as_llm")),
             "post_deadline": r.get("cycle_id") in deadlines,
             "halted_entry": r.get("cycle_id") in halts and r.get("cycle_id") not in deadlines,
@@ -352,6 +369,12 @@ def regret_summary(
     # journaled one, per-underlying median of supplied widths otherwise.
     width_known = width_est = width_unknown = 0
     round_trip_cost = 0.0
+    # Floor A/B (2026-12-30): the same width-priced rows, partitioned by the
+    # CREDIT_TO_WIDTH_FLOOR a live candidate filter would apply. Unknown-width
+    # rows can't be classified and stay out of both sides (same optimism
+    # caveat as the touch bound); pre-era stops stay excluded symmetrically.
+    floor_pass = {"n": 0, "mid": 0.0, "touch": 0.0}
+    floor_fail = {"n": 0, "mid": 0.0, "touch": 0.0}
     pre_stop_ids = {id(t) for t in deadline_pre_stops}
     for t in deadline_rows:
         if id(t) in pre_stop_ids:
@@ -366,7 +389,12 @@ def regret_summary(
                 width_unknown += 1
                 continue
             width_est += 1
-        round_trip_cost += w * t["contracts"]
+        cost = w * t["contracts"]
+        round_trip_cost += cost
+        side = floor_pass if t["credit_usd"] >= CREDIT_TO_WIDTH_FLOOR * w else floor_fail
+        side["n"] += 1
+        side["mid"] += t["outcome_usd"]
+        side["touch"] += t["outcome_usd"] - cost
     deadline_mid_confirm_usd = round(deadline_total_usd - deadline_pre_stop_usd, 2)
     deadline_touch_usd = (
         round(deadline_mid_confirm_usd - round_trip_cost, 2)
@@ -393,7 +421,12 @@ def regret_summary(
             "entry+exit crossed the journaled real quotes (ROUND_TRIP_WIDTH_EST; exact per "
             "row when its cycle journaled one, per-underlying median else) — the worst-case "
             "bound; real fills land between the two headlines. width_unknown rows "
-            "contribute no drag, so the bound is optimistic by exactly those."
+            "contribute no drag, so the bound is optimistic by exactly those. "
+            "deadline_window_floor_* partitions the same width-priced rows by the "
+            "candidate credit-to-width viability floor under evaluation (pass = booked mid "
+            "credit >= floor_ratio x round-trip width, per contract): a forward A/B of the "
+            "proposed candidate filter at both mid and touch pricing. Nothing live filters "
+            "on it; unknown-width rows are in neither side."
         ),
         "rows": table,
         "taken_count": len(taken),
@@ -423,6 +456,13 @@ def regret_summary(
         "deadline_window_width_unknown_count": width_unknown,
         "deadline_window_round_trip_cost_usd": round(round_trip_cost, 2),
         "deadline_window_total_touch_usd": deadline_touch_usd,
+        "deadline_window_floor_ratio": CREDIT_TO_WIDTH_FLOOR,
+        "deadline_window_floor_pass_count": floor_pass["n"],
+        "deadline_window_floor_pass_usd": round(floor_pass["mid"], 2),
+        "deadline_window_floor_pass_touch_usd": round(floor_pass["touch"], 2),
+        "deadline_window_floor_fail_count": floor_fail["n"],
+        "deadline_window_floor_fail_usd": round(floor_fail["mid"], 2),
+        "deadline_window_floor_fail_touch_usd": round(floor_fail["touch"], 2),
     }
 
 

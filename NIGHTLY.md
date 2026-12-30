@@ -2,6 +2,80 @@
 
 One dated entry per evening session — what the evidence showed, what changed, what to watch. Written by the Fable engineer (see prompts/evening_engineer.md); kept only when the verification gate passes.
 
+## 2026-12-30 evening (reviewing trading day 2026-12-30 — day 17 of the latch.
+Theme: price the credit-to-width floor two ways without touching live code —
+and the dark ledger was silently truncating, caught tonight.)
+
+**The day.** Broad risk-off into year-end: SPY −0.90%, QQQ −0.77%, IWM
+−1.55% (biggest mover), everything red, volume 0.46–0.88× except XLK 1.19×.
+Account −$764, none of it ours: killswitch −$559 intraday marks, premium
+buyer −$343 (marks + realized); credit sleeve flat, zero open, zero
+realized. Day 17 of the expired `CONTEST_END_UTC` latch: all 13 market-hours
+cycles menu-only at 5 candidates each, the judge never called.
+
+**The regret procedure.** Ablation lifetime ordering unchanged (rule
+−$20.10/close n=1,423 > LLM −$28.53 n=104, ≈−$25.2 adjusted for unbooked
+expiry credit > random −$37.86 n=124); recent_7d zero closes in every arm,
+third consecutive session. Regret classification table: EMPTY by
+construction, seventeenth dark session — no judge evidence, no pattern.
+
+**Finding 1 — the dark ledger hit its query cap and started lying.**
+Yesterday's table had 99 rows; tonight's has exactly 100 (the
+`evening_context.py` menu query's `limit 100`) with 35 NEW rows opened
+today — so ~34 of the oldest dark-window rows, including every pre-D32
+suspect stop, silently fell out (`deadline_window_pre_mid_confirm_stop_count`
+read 0 tonight because those were the oldest rows — the tell). The
+mid-marked headline swung +$470 → −$233.4 and the touch bound −$99 →
+−$861.4; part is the real down day (18 virtual stops −$611 vs 19 profits
++$403 booked today, bull_put bucket now −$797 lifetime-window vs bear_call
++$563), but part is survivorship truncation, so **do not read 12-30's
+headline as comparable to 12-29's.** Fix: limit 100 → 500 (comment explains
+the sizing; anchor on CONTEST_END_UTC if the latch outlives ~2 more weeks).
+The dropped rows are still in the DB — tomorrow's context self-heals and
+the headline will jump again; that jump is the fix, not news.
+
+**Finding 2 — width day 2 confirms day 1.** All 65 candidates journaled
+`ROUND_TRIP_WIDTH_EST` again. GLD median $21/contract (12-29: $18; range
+15–37 — wide regime confirmed on a second thin-volume day, one normal-volume
+day still outstanding); SPY/QQQ/TLT $2, IWM $3–4. Credit-to-width tonight:
+SPY tiny credits $4–9 against $2 width (25–50% of credit), TLT $4–8 against
+$2–4, GLD 30–86% (one 21.0/18.0 candidate pays 86% of its credit to cross).
+
+**Changes made (one theme: price the floor before anyone codes it).**
+(1) `backtest_lab.py` F rungs — floor at k∈{3,5} on the same L3 events,
+W width physics, mid-stops; floor compares MID credit to round-trip width
+(the live CREDIT_EST vs ROUND_TRIP_WIDTH_EST semantics). Ran tonight:
+**NOT adopted** — k=3 keeps 59/116, total −$1,249 vs baseline −$2,061 and
+maxDD −$1,424 vs −$2,419 (proportional to volume cut) but avg/trade WORSE
+(−$21.17 vs −$17.77); with synthetic width ∝ price the floor just selects
+nearer-the-money bigger-stop trades. The lab can't express cross-underlying
+liquidity — the real question — so: (2) `shadow_book.regret_summary` now
+partitions the width-priced dark rows by `CREDIT_TO_WIDTH_FLOOR = 3.0` into
+`deadline_window_floor_pass_*`/`_fail_*` (count, mid, touch each) — a
+forward A/B on real quotes, accruing daily; rows gain `credit_usd`.
+Analysis-only, no live path reads it. (3) The limit fix above. PLAN.md D34
+logs all three. New `tests/test_credit_width_floor.py` (9 tests); **452
+green**; lab run persisted locally (Supabase persist skipped, no creds —
+same as 12-14; `state/backtest_results.json` has the F rows).
+
+**Proposed, not touched.** (1) Operator: the extend-or-stop ledger was
+clipped tonight — re-read the decision off the 12-31 context, which covers
+the full window again, and expect both headlines to move for mechanical
+reasons. (2) Adopt a live credit-to-width filter ONLY if
+`deadline_window_floor_fail_touch_usd` is persistently the loser over ≥ a
+week — the lab explicitly could not justify it. (3) Credentialed lab run to
+persist the W+F rows to `lab_summary` — still outstanding (12-14, 12-29).
+
+**Watch tomorrow.** (1) First `deadline_window_floor_*` print — with the
+healed 500-row window, the pass/fail split is day 1 of the filter's real
+evidence. (2) Headline jump from the un-truncation: verify
+`deadline_window_pre_mid_confirm_stop_count` comes back nonzero (~4 rows,
+the 12-09 width-artifact stops) and the count ≈ 134+. (3) GLD width on the
+first normal-volume session of January. (4) Today's same-day stop rate (18
+stops, many opened today) — if the intraday-opened menu rows keep stopping
+same-day on ordinary −1% tape, the stop multiple or entry timing becomes a
+lab question.
+
 ## 2026-12-29 evening (reviewing trading day 2026-12-29 — day 16 of the latch.
 First day of real width data, and it inverts the darkness headline. Theme:
 the darkness prices itself net of the spread it would pay.)

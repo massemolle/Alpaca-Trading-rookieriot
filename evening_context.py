@@ -217,8 +217,16 @@ def main() -> None:
         # quote widths (ROUND_TRIP_WIDTH_EST, journaled from 2026-12-29 on)
         # that regret_summary needs to bound the mid-marked darkness headline
         # with what the same trades would have paid crossing real quotes.
+        # limit 500, not 100: on 2026-12-30 the dark-window ledger hit the
+        # old cap (100 rows, ~35 new menu opens/day) and silently dropped its
+        # oldest rows — the extend-or-stop headline swung −$703 partly from
+        # survivorship truncation, and the pre-D32 stop split read 0 because
+        # those WERE the oldest rows. The totals must cover the whole latch
+        # window; at the current open rate 500 buys ~2 weeks of headroom —
+        # if the latch outlives that, anchor the query on CONTEST_END_UTC
+        # instead of a limit.
         menu_rows = _q(cur, f"""select * from {s}.shadow_positions where policy='menu'
-                                order by opened_at desc limit 100""")
+                                order by opened_at desc limit 500""")
         menu_cycles = sorted({r["cycle_id"] for r in menu_rows if r.get("cycle_id") is not None})
         width_journals: list[dict] = []
         if menu_cycles:
