@@ -649,3 +649,36 @@ as clipped, and anchor the query on CONTEST_END_UTC if the latch outlives
 ~2 more weeks. Tests: `tests/test_credit_width_floor.py` (9 cases: lab
 helper math, floor boundary, split classification/exclusions, credit
 passthrough).
+
+## D35 — Floor adoption will be judged on per-day MID persistence, not the cumulative touch gap (2026-12-31, nightly engineer)
+
+First unclipped read of the D34 floor A/B (329 dark rows, limit-500 fix
+confirmed: pre-D32 stop split back to 4 / −$716): pass side 236 rows,
++$296 mid / −$738 touch; fail side 82 rows, −$179 mid / −$1,115 touch.
+Looks damning for the fail side, but two defects in that reading:
+
+1. **The touch pass-vs-fail comparison is partly mechanical.** Fail rows by
+   definition carry a large width relative to credit, and touch subtracts
+   exactly that width — the fail side would look worse at touch even if its
+   mid outcomes matched the pass side. The unbiased selection signal is the
+   MID column (fail −$2.18/row vs pass +$1.26/row tonight — that part is
+   genuine). Touch quantifies economic magnitude, not selection quality.
+2. **A cumulative total can be one early cluster.** The adoption rule D34
+   set is *persistence* ("fail side the loser over ≥ a week"), which a
+   single running total cannot show.
+
+So `regret_summary` now re-cuts the same partition as
+`deadline_window_floor_daily` (keyed by entry day — rows now carry
+`opened_at`, ending cycle-id-range guessing) and
+`deadline_window_floor_by_underlying` (is the floor a viability signal or
+just a GLD detector? Tonight's per-underlying mid P&L: GLD +$437 and TLT
++$60 vs SPY −$233/IWM +$84 net of suspect stops — the dark window's mid
+profit sits exactly in the widest-quoted name, the tension the split will
+price daily). Analysis-only; no live path reads any of it. Adoption rule
+restated: adopt the live floor only if the fail side's MID average is
+persistently negative across ≥ a week of per-day buckets AND the touch
+magnitude stays material; a fail side that wins at mid means the floor is
+discarding real edge and the right fix is sizing or exit, not exclusion.
+Tests: `tests/test_credit_width_floor.py` +5 (opened_at passthrough, daily
+grouping/reconciliation, per-underlying split, unknown-day bucket,
+exclusion symmetry).

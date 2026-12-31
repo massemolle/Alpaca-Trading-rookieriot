@@ -45,12 +45,14 @@ def test_floor_boundary_exact():
 # --- regret split ------------------------------------------------------------
 
 def _menu_row(cycle_id, underlying, pnl, credit=100.0, contracts=1,
-              status="closed_profit", closed_at="2026-12-29 18:00:00+00:00"):
+              status="closed_profit", closed_at="2026-12-29 18:00:00+00:00",
+              opened_at="2026-12-28 15:00:00+00:00"):
     return {
         "cycle_id": cycle_id, "underlying": underlying, "direction": "bull_put",
         "short_strike": 10, "long_strike": 5, "expiration": "2027-01-08",
         "status": status, "same_as_llm": False, "credit_received": credit,
         "contracts": contracts, "realized_pnl": pnl, "closed_at": closed_at,
+        "opened_at": opened_at,
     }
 
 
@@ -114,3 +116,90 @@ def test_floor_split_empty_outside_deadline_window():
 def test_table_rows_carry_credit():
     s = shadow_book.regret_summary([_menu_row(10, "SPY", 50.0, credit=33.5)])
     assert s["rows"][0]["credit_usd"] == 33.5
+
+
+# --- trend view (2026-12-31) --------------------------------------------------
+
+def test_table_rows_carry_opened_at():
+    s = shadow_book.regret_summary([_menu_row(10, "SPY", 50.0)])
+    assert s["rows"][0]["opened_at"] == "2026-12-28 15:00:00+00:00"
+    s = shadow_book.regret_summary([dict(_menu_row(10, "SPY", 50.0), opened_at=None)])
+    assert s["rows"][0]["opened_at"] is None
+
+
+def test_floor_daily_groups_by_entry_day_and_reconciles():
+    rows = [
+        # day 1: pass (width 4, credit 100 >= 12), contracts=2 -> cost 8
+        _menu_row(10, "SPY", 50.0, credit=100.0, contracts=2,
+                  opened_at="2026-12-29 15:00:00+00:00"),
+        # day 1: fail (width 18, credit 20 < 54)
+        _menu_row(11, "GLD", 30.0, credit=20.0,
+                  opened_at="2026-12-29 18:30:00+00:00"),
+        # day 2: pass via GLD median width 18 (credit 60 >= 54)
+        _menu_row(12, "GLD", -10.0, credit=60.0,
+                  opened_at="2026-12-30 15:00:00+00:00"),
+    ]
+    s = shadow_book.regret_summary(
+        rows, deadline_cycles={10, 11, 12},
+        entry_widths={(10, "SPY"): 4.0, (11, "GLD"): 18.0},
+    )
+    daily = s["deadline_window_floor_daily"]
+    assert list(daily.keys()) == ["2026-12-29", "2026-12-30"]
+    assert daily["2026-12-29"] == {
+        "pass_n": 1, "pass_usd": 50.0, "pass_touch_usd": 42.0,
+        "fail_n": 1, "fail_usd": 30.0, "fail_touch_usd": 12.0,
+    }
+    assert daily["2026-12-30"] == {
+        "pass_n": 1, "pass_usd": -10.0, "pass_touch_usd": -28.0,
+        "fail_n": 0, "fail_usd": 0.0, "fail_touch_usd": 0.0,
+    }
+    # daily buckets partition the cumulative split exactly
+    assert sum(d["pass_n"] for d in daily.values()) == s["deadline_window_floor_pass_count"]
+    assert sum(d["fail_n"] for d in daily.values()) == s["deadline_window_floor_fail_count"]
+    assert sum(d["pass_usd"] for d in daily.values()) == s["deadline_window_floor_pass_usd"]
+    assert sum(d["fail_touch_usd"] for d in daily.values()) == s["deadline_window_floor_fail_touch_usd"]
+
+
+def test_floor_by_underlying_split():
+    rows = [
+        _menu_row(10, "SPY", 50.0, credit=100.0, contracts=2),  # pass
+        _menu_row(11, "GLD", 30.0, credit=20.0),                # fail
+        _menu_row(12, "GLD", -10.0, credit=60.0),               # pass (median 18)
+    ]
+    s = shadow_book.regret_summary(
+        rows, deadline_cycles={10, 11, 12},
+        entry_widths={(10, "SPY"): 4.0, (11, "GLD"): 18.0},
+    )
+    by_u = s["deadline_window_floor_by_underlying"]
+    assert set(by_u) == {"GLD", "SPY"}
+    assert by_u["SPY"] == {
+        "pass_n": 1, "pass_usd": 50.0, "pass_touch_usd": 42.0,
+        "fail_n": 0, "fail_usd": 0.0, "fail_touch_usd": 0.0,
+    }
+    assert by_u["GLD"] == {
+        "pass_n": 1, "pass_usd": -10.0, "pass_touch_usd": -28.0,
+        "fail_n": 1, "fail_usd": 30.0, "fail_touch_usd": 12.0,
+    }
+
+
+def test_floor_daily_missing_opened_at_is_unknown():
+    rows = [dict(_menu_row(10, "SPY", 50.0), opened_at=None)]
+    s = shadow_book.regret_summary(
+        rows, deadline_cycles={10}, entry_widths={(10, "SPY"): 4.0},
+    )
+    assert list(s["deadline_window_floor_daily"].keys()) == ["unknown"]
+
+
+def test_floor_breakdowns_exclude_unknown_width_and_pre_era_stops():
+    rows = [
+        # QQQ never width-measured -> in neither cumulative side, so in no bucket
+        _menu_row(13, "QQQ", 40.0),
+        # pre-mid-confirm stop -> excluded symmetrically with the headline
+        _menu_row(14, "SPY", -80.0, status="closed_stop",
+                  closed_at="2026-12-09 18:00:00+00:00"),
+    ]
+    s = shadow_book.regret_summary(
+        rows, deadline_cycles={13, 14}, entry_widths={(14, "SPY"): 4.0},
+    )
+    assert s["deadline_window_floor_daily"] == {}
+    assert s["deadline_window_floor_by_underlying"] == {}

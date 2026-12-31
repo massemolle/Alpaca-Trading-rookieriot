@@ -307,6 +307,18 @@ def regret_summary(
     mid total, and touch total — the forward evidence for the proposed
     candidate-viability filter, accruing daily while the latch keeps the
     books dark. Analysis-only: no live path reads it.
+
+    Trend view (2026-12-31): deadline_window_floor_daily (keyed by the row's
+    entry day, 'unknown' when opened_at is missing) and
+    deadline_window_floor_by_underlying re-cut the same partition, because the
+    adoption rule is persistence ("fail side the loser over >= a week"), not a
+    cumulative total one early cluster can dominate, and because the floor
+    must be shown to be a viability signal rather than a proxy for one
+    illiquid underlying. Judge persistence on the MID columns — the touch
+    pass-vs-fail comparison is partly mechanical (fail rows carry large width
+    relative to credit by definition, and touch subtracts that width). Rows
+    also carry opened_at now, so ad-hoc day grouping no longer needs cycle-id
+    range guesses.
     """
     caps = capacity_cycles or set()
     halts = halted_cycles or set()
@@ -334,6 +346,9 @@ def regret_summary(
             "long_strike": float(r["long_strike"]) if r.get("long_strike") is not None else None,
             "expiration": str(r.get("expiration")),
             "status": r.get("status"),
+            # Entry timestamp (2026-12-31): without it the dark-window rows
+            # can only be day-grouped by guessing cycle-id ranges.
+            "opened_at": str(r["opened_at"]) if r.get("opened_at") is not None else None,
             "closed_at": str(r["closed_at"]) if r.get("closed_at") is not None else None,
             "contracts": contracts,
             "credit_usd": round(credit, 2),
@@ -375,6 +390,23 @@ def regret_summary(
     # caveat as the touch bound); pre-era stops stay excluded symmetrically.
     floor_pass = {"n": 0, "mid": 0.0, "touch": 0.0}
     floor_fail = {"n": 0, "mid": 0.0, "touch": 0.0}
+    # Trend view (2026-12-31): the cumulative pass/fail split can be dominated
+    # by one early cluster, but the adoption rule for the live filter is
+    # "fail side persistently the loser" — that needs the same split per entry
+    # day (and per underlying, to see whether the floor is a real viability
+    # signal or just a proxy for one illiquid ticker). Mid columns are the
+    # unbiased selection read: the touch pass-vs-fail gap is partly mechanical,
+    # since fail rows by definition carry a large width relative to credit and
+    # touch subtracts exactly that width.
+    floor_daily: dict[str, dict] = {}
+    floor_by_underlying: dict[str, dict] = {}
+
+    def _floor_bucket(d: dict, key: str) -> dict:
+        return d.setdefault(key, {
+            "pass_n": 0, "pass_usd": 0.0, "pass_touch_usd": 0.0,
+            "fail_n": 0, "fail_usd": 0.0, "fail_touch_usd": 0.0,
+        })
+
     pre_stop_ids = {id(t) for t in deadline_pre_stops}
     for t in deadline_rows:
         if id(t) in pre_stop_ids:
@@ -395,6 +427,17 @@ def regret_summary(
         side["n"] += 1
         side["mid"] += t["outcome_usd"]
         side["touch"] += t["outcome_usd"] - cost
+        prefix = "pass" if side is floor_pass else "fail"
+        day = (t["opened_at"] or "")[:10] or "unknown"
+        for bucket in (_floor_bucket(floor_daily, day),
+                       _floor_bucket(floor_by_underlying, t["underlying"])):
+            bucket[f"{prefix}_n"] += 1
+            bucket[f"{prefix}_usd"] += t["outcome_usd"]
+            bucket[f"{prefix}_touch_usd"] += t["outcome_usd"] - cost
+    for d in (floor_daily, floor_by_underlying):
+        for bucket in d.values():
+            for k in ("pass_usd", "pass_touch_usd", "fail_usd", "fail_touch_usd"):
+                bucket[k] = round(bucket[k], 2)
     deadline_mid_confirm_usd = round(deadline_total_usd - deadline_pre_stop_usd, 2)
     deadline_touch_usd = (
         round(deadline_mid_confirm_usd - round_trip_cost, 2)
@@ -426,7 +469,11 @@ def regret_summary(
             "candidate credit-to-width viability floor under evaluation (pass = booked mid "
             "credit >= floor_ratio x round-trip width, per contract): a forward A/B of the "
             "proposed candidate filter at both mid and touch pricing. Nothing live filters "
-            "on it; unknown-width rows are in neither side."
+            "on it; unknown-width rows are in neither side. deadline_window_floor_daily "
+            "(keyed by entry day) and _floor_by_underlying re-cut the same split for the "
+            "persistence read the adoption rule needs — compare the MID columns: the touch "
+            "pass-vs-fail gap is partly mechanical because fail rows by definition carry a "
+            "large width relative to credit and touch subtracts exactly that width."
         ),
         "rows": table,
         "taken_count": len(taken),
@@ -463,6 +510,8 @@ def regret_summary(
         "deadline_window_floor_fail_count": floor_fail["n"],
         "deadline_window_floor_fail_usd": round(floor_fail["mid"], 2),
         "deadline_window_floor_fail_touch_usd": round(floor_fail["touch"], 2),
+        "deadline_window_floor_daily": dict(sorted(floor_daily.items())),
+        "deadline_window_floor_by_underlying": dict(sorted(floor_by_underlying.items())),
     }
 
 

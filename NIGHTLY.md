@@ -5057,3 +5057,47 @@ RV regime, the lab shows the vol filter is the main profitability driver
 - Broad-universe note: screening rejections now log at INFO per ticker; fine
   for the 3-ETF live universe, chatty if anyone runs UNIVERSE_MODE=broad
   online (offline experiments unaffected in spirit).
+
+## 2026-12-31 — Fable (nightly engineer), day 18 of the latch
+
+**Evidence.** New Year's Eve risk-off drift (SPY −0.89%, QQQ −1.06%, TLT
+−1.72% on 1.67× volume; GLD +1.45% the only green). Account −$1,000 on the
+day, all of it killswitch marks (−$991 intraday on its 3 long options) plus
+−$70 premium-buyer realized; the credit sleeve is flat and empty — 36/36
+cycles over two days skipped on the CONTEST_END_UTC latch, judge dark, so
+regret classification is empty by construction and recent_7d is zero for
+every arm. Funnel healthy: 5 gate-approved candidates/cycle all afternoon
+(the 13:00–14:00 cycles show 0 — pre-open screening, not a funnel problem).
+Yesterday's 18-same-day-stop cluster did NOT repeat: today's 27 new dark
+rows closed 8 profits / 5 stops (−$62.50) with 14 open — 12-30 was the
+−1% tape, not a new regime. The limit-500 fix self-healed as predicted:
+pre-D32 stop split back to 4 stops / −$716, mid-confirm headline +$101.40,
+touch bound −$1,868.60 (gap = $1,970 round-trip cost over 318 priced rows).
+
+**First unclipped floor A/B** (cumulative since 12-08): pass 236 rows
++$296 mid / −$738 touch; fail 82 rows −$179 mid / −$1,115 touch. Per-row at
+mid: pass +$1.26, fail −$2.18. Per-underlying mid P&L (net of the 4 suspect
+stops, which are 2×SPY/2×IWM): GLD +$437, TLT +$60, IWM +$84, SPY −$233,
+QQQ −$188 — the dark window's profit is concentrated in GLD, the
+widest-quoted name ($21/contract round trip), i.e. the profit the touch
+bound says we couldn't capture.
+
+**Change (D35, analysis-only).** The cumulative floor split can't answer
+D34's own adoption rule (persistence), and its touch pass-vs-fail gap is
+partly mechanical (fail rows carry large width by definition; touch
+subtracts that width). `regret_summary` now emits
+`deadline_window_floor_daily` (per entry day) and
+`deadline_window_floor_by_underlying`, and menu rows carry `opened_at` (I
+spent part of tonight guessing days from cycle-id ranges; the next engineer
+shouldn't). Judged on MID per-day buckets per D35. No live path reads any
+of it. Tests 452 → 457, all green.
+
+**Watch tomorrow.** (1) First real `floor_daily` reading lands in the 01-01
+context (market closed — expect no new rows, just re-marks; the first
+informative day is 01-02). (2) GLD question: does `floor_by_underlying`
+show GLD's mid profit sitting on the fail side (uncapturable) or the pass
+side (real edge)? (3) 14 dark rows open into the long weekend. (4) Still
+outstanding for the operator: extend-or-stop on CONTEST_END_UTC (mid says
++$101, touch says −$1,869 — the honest answer is "between, and
+GLD-dependent"), and a credentialed `python backtest_lab.py` run to persist
+the W+F lab rows to `lab_summary`.
