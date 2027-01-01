@@ -45,6 +45,13 @@ MID_CONFIRM_STOPS_LIVE_DATE = "2026-12-10"
 # rungs (backtest_lab.py) when the candidate value changes.
 CREDIT_TO_WIDTH_FLOOR = 3.0
 
+# Analysis-only (2027-01-01): a floor_daily day bucket enters the persistence
+# scorecard only when its fail side has at least this many rows — below that,
+# a per-row mid average is one or two marks, not a day's verdict. Chosen so
+# roughly the latest two weeks of dark-window days score while near-empty
+# early buckets stay out.
+FLOOR_PERSISTENCE_MIN_FAIL_N = 5
+
 
 def _record_open(cycle_id: int, policy: str, cand: dict, plan, contracts: int, same_as_llm: bool) -> None:
     with db._connection() as conn, conn.cursor() as cur:
@@ -319,6 +326,17 @@ def regret_summary(
     relative to credit by definition, and touch subtracts that width). Rows
     also carry opened_at now, so ad-hoc day grouping no longer needs cycle-id
     range guesses.
+
+    Verdict scorecard (2027-01-01): deadline_window_floor_persistence runs
+    D35's adoption test mechanically — per scored day (fail_n >=
+    FLOOR_PERSISTENCE_MIN_FAIL_N), which side's per-row MID average won — so
+    the evening read is one field instead of hand-scoring the day buckets
+    with a threshold that could drift night to night.
+    deadline_window_floor_pass_concentration names the pass side's largest
+    per-underlying mid contributor and the pass total without it, because a
+    "pass side wins" verdict whose entire edge is one underlying is a ticker
+    detector, not a viability filter (the 2027-01-01 read: pass +$208 mid
+    overall but −$221 ex-GLD).
     """
     caps = capacity_cycles or set()
     halts = halted_cycles or set()
@@ -438,6 +456,29 @@ def regret_summary(
         for bucket in d.values():
             for k in ("pass_usd", "pass_touch_usd", "fail_usd", "fail_touch_usd"):
                 bucket[k] = round(bucket[k], 2)
+    # Verdict scorecard (2027-01-01): the D35 adoption rule, run mechanically.
+    # A day scores only when both sides are populated and the fail side has
+    # enough rows for its per-row average to mean anything; ties score neither.
+    pass_better_days = fail_better_days = days_scored = 0
+    for day, b in floor_daily.items():
+        if day == "unknown" or not b["pass_n"] or b["fail_n"] < FLOOR_PERSISTENCE_MIN_FAIL_N:
+            continue
+        days_scored += 1
+        gap = b["pass_usd"] / b["pass_n"] - b["fail_usd"] / b["fail_n"]
+        if gap > 0:
+            pass_better_days += 1
+        elif gap < 0:
+            fail_better_days += 1
+    pass_buckets = {u: b for u, b in floor_by_underlying.items() if b["pass_n"]}
+    top_u = max(pass_buckets, key=lambda u: pass_buckets[u]["pass_usd"], default=None)
+    floor_pass_concentration = None
+    if top_u is not None:
+        floor_pass_concentration = {
+            "top_underlying": top_u,
+            "top_pass_usd": pass_buckets[top_u]["pass_usd"],
+            "top_pass_touch_usd": pass_buckets[top_u]["pass_touch_usd"],
+            "pass_ex_top_usd": round(floor_pass["mid"] - pass_buckets[top_u]["pass_usd"], 2),
+        }
     deadline_mid_confirm_usd = round(deadline_total_usd - deadline_pre_stop_usd, 2)
     deadline_touch_usd = (
         round(deadline_mid_confirm_usd - round_trip_cost, 2)
@@ -473,7 +514,13 @@ def regret_summary(
             "(keyed by entry day) and _floor_by_underlying re-cut the same split for the "
             "persistence read the adoption rule needs — compare the MID columns: the touch "
             "pass-vs-fail gap is partly mechanical because fail rows by definition carry a "
-            "large width relative to credit and touch subtracts exactly that width."
+            "large width relative to credit and touch subtracts exactly that width. "
+            "deadline_window_floor_persistence scores that read mechanically (per day with "
+            "fail_n >= min_fail_n, which side's per-row MID average won; ties score "
+            "neither), and deadline_window_floor_pass_concentration reports the pass "
+            "side's largest per-underlying mid contributor plus the pass total without it "
+            "— a pass-side edge that vanishes ex-top is a ticker detector, not a "
+            "viability signal."
         ),
         "rows": table,
         "taken_count": len(taken),
@@ -512,6 +559,13 @@ def regret_summary(
         "deadline_window_floor_fail_touch_usd": round(floor_fail["touch"], 2),
         "deadline_window_floor_daily": dict(sorted(floor_daily.items())),
         "deadline_window_floor_by_underlying": dict(sorted(floor_by_underlying.items())),
+        "deadline_window_floor_persistence": {
+            "min_fail_n": FLOOR_PERSISTENCE_MIN_FAIL_N,
+            "days_scored": days_scored,
+            "pass_better_days": pass_better_days,
+            "fail_better_days": fail_better_days,
+        },
+        "deadline_window_floor_pass_concentration": floor_pass_concentration,
     }
 
 

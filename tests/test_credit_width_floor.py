@@ -190,6 +190,85 @@ def test_floor_daily_missing_opened_at_is_unknown():
     assert list(s["deadline_window_floor_daily"].keys()) == ["unknown"]
 
 
+# --- verdict scorecard (2027-01-01) --------------------------------------------
+
+def _day_rows(day, first_cycle, n_pass, pass_pnl_each, n_fail, fail_pnl_each):
+    """n_pass passing rows (credit 100 >= 3*4) and n_fail failing rows
+    (credit 10 < 12) on one entry day, all SPY width 4."""
+    rows, cid = [], first_cycle
+    for _ in range(n_pass):
+        rows.append(_menu_row(cid, "SPY", pass_pnl_each, credit=100.0,
+                              opened_at=f"{day} 15:00:00+00:00"))
+        cid += 1
+    for _ in range(n_fail):
+        rows.append(_menu_row(cid, "SPY", fail_pnl_each, credit=10.0,
+                              opened_at=f"{day} 15:00:00+00:00"))
+        cid += 1
+    return rows
+
+
+def test_floor_persistence_scores_only_sufficient_days():
+    min_n = shadow_book.FLOOR_PERSISTENCE_MIN_FAIL_N
+    rows = (
+        # scored, pass side wins per-row (+10 vs -5)
+        _day_rows("2026-12-20", 100, 2, 10.0, min_n, -5.0)
+        # scored, fail side wins per-row (-5 vs +10)
+        + _day_rows("2026-12-21", 200, 2, -5.0, min_n, 10.0)
+        # fail side one short of min_fail_n -> not scored
+        + _day_rows("2026-12-22", 300, 2, 10.0, min_n - 1, -5.0)
+        # no pass rows at all -> not scored
+        + _day_rows("2026-12-23", 400, 0, 0.0, min_n, -5.0)
+    )
+    s = shadow_book.regret_summary(
+        rows, deadline_cycles={r["cycle_id"] for r in rows},
+        entry_widths={(100, "SPY"): 4.0},
+    )
+    p = s["deadline_window_floor_persistence"]
+    assert p == {"min_fail_n": min_n, "days_scored": 2,
+                 "pass_better_days": 1, "fail_better_days": 1}
+
+
+def test_floor_persistence_tie_day_scores_neither_side():
+    min_n = shadow_book.FLOOR_PERSISTENCE_MIN_FAIL_N
+    rows = _day_rows("2026-12-20", 100, min_n, 7.0, min_n, 7.0)
+    s = shadow_book.regret_summary(
+        rows, deadline_cycles={r["cycle_id"] for r in rows},
+        entry_widths={(100, "SPY"): 4.0},
+    )
+    p = s["deadline_window_floor_persistence"]
+    assert p["days_scored"] == 1
+    assert p["pass_better_days"] == 0
+    assert p["fail_better_days"] == 0
+
+
+def test_floor_pass_concentration_names_top_and_ex_top():
+    rows = [
+        _menu_row(10, "SPY", 50.0, credit=100.0),   # pass, width 4
+        _menu_row(11, "GLD", 200.0, credit=60.0),   # pass, width 18
+        _menu_row(12, "GLD", 30.0, credit=20.0),    # fail
+    ]
+    s = shadow_book.regret_summary(
+        rows, deadline_cycles={10, 11, 12},
+        entry_widths={(10, "SPY"): 4.0, (11, "GLD"): 18.0},
+    )
+    c = s["deadline_window_floor_pass_concentration"]
+    assert c == {
+        "top_underlying": "GLD",
+        "top_pass_usd": 200.0,
+        "top_pass_touch_usd": 182.0,   # 200 - 18
+        "pass_ex_top_usd": 50.0,       # 250 total pass mid - 200
+    }
+
+
+def test_floor_pass_concentration_none_when_no_pass_rows():
+    rows = [_menu_row(12, "GLD", 30.0, credit=20.0)]  # fail only
+    s = shadow_book.regret_summary(
+        rows, deadline_cycles={12}, entry_widths={(12, "GLD"): 18.0},
+    )
+    assert s["deadline_window_floor_pass_concentration"] is None
+    assert s["deadline_window_floor_persistence"]["days_scored"] == 0
+
+
 def test_floor_breakdowns_exclude_unknown_width_and_pre_era_stops():
     rows = [
         # QQQ never width-measured -> in neither cumulative side, so in no bucket

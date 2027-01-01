@@ -682,3 +682,46 @@ discarding real edge and the right fix is sizing or exit, not exclusion.
 Tests: `tests/test_credit_width_floor.py` +5 (opened_at passthrough, daily
 grouping/reconciliation, per-underlying split, unknown-day bucket,
 exclusion symmetry).
+
+## D36 — Credit-to-width floor: NOT adopted; the dark window's edge is GLD concentration, not floor selection (2027-01-01, nightly engineer)
+
+First full read of the D35 re-cuts (market holiday, zero cycles — evidence
+is the re-cut of the existing 331 dark rows, now 320 width-classified).
+The D35 adoption test fails on all three of its own prongs:
+
+1. **No per-day MID persistence.** Of the 10 day-buckets with fail_n ≥ 5,
+   the pass side wins per-row at mid on 7, the fail side on 3 (12-21,
+   12-24, 12-29) — a 7/10 sign test is noise, not "fail side persistently
+   the loser." The fail side's cumulative −$103.5 mid is two days' doing
+   (12-16 −$135.5, 12-30 −$230.5); excluding 12-30 alone it is +$127, and
+   it was consistently positive at mid through the 12-17..12-24 stretch.
+2. **The pass-side edge is one ticker.** By-underlying: GLD pass +$429 mid
+   of a +$208 pass total — ex-GLD the pass side is −$221 at mid. The floor
+   is a GLD detector, exactly the failure mode D35 flagged.
+3. **The GLD question resolved against the filter framing.** GLD's profit
+   sits on the PASS side at mid (+$429 vs +$98.5 fail) and — the surprise —
+   its pass rows are positive even at the worst-case touch bound (+$125 on
+   GLD's own measured widths; the median fallback is per-underlying, so no
+   cross-ticker dilution). The floor isn't discarding uncapturable paper
+   edge; there is capturable GLD edge and a rest-of-universe that loses
+   ~$424 at mid in the dark window.
+
+Decision: the credit-to-width floor stays analysis-only — no live filter
+(consistent with the lab's F-rung rejection on synthetic widths, now
+confirmed forward on real ones). Per D35's own rule, a fail side that wins
+mid days means exclusion is the wrong tool. The real dark-window signal is
+GLD concentration; any response to THAT (universe scoring, sizing) needs a
+lab hypothesis first, not a one-regime live edit — and it is moot while
+the latch holds entries at zero anyway.
+
+So the A/B keeps accruing, but the nightly read is now mechanical:
+`regret_summary` adds `deadline_window_floor_persistence` (per scored day
+with fail_n ≥ FLOOR_PERSISTENCE_MIN_FAIL_N = 5, which side's per-row MID
+average won; ties score neither — tonight: 10 scored, 7 pass / 3 fail) and
+`deadline_window_floor_pass_concentration` (largest per-underlying pass
+contributor and the pass total ex-top — tonight: GLD, +$429, ex-top
+−$221). Re-open the floor question only if fail_better_days dominates over
+a sustained stretch AND the pass edge survives ex-top. Analysis-only; no
+live path reads any of it. Tests: `tests/test_credit_width_floor.py` +4
+(persistence scoring incl. min-n and no-pass exclusions, tie day,
+concentration math, empty-pass None).

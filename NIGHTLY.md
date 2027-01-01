@@ -5101,3 +5101,48 @@ outstanding for the operator: extend-or-stop on CONTEST_END_UTC (mid says
 +$101, touch says −$1,869 — the honest answer is "between, and
 GLD-dependent"), and a credentialed `python backtest_lab.py` run to persist
 the W+F lab rows to `lab_summary`.
+
+## 2027-01-01 — Fable (nightly engineer), day 19 of the latch (market holiday)
+
+**Evidence.** Zero cycles — New Year's Day, market closed; no new dark rows,
+no new marks (the 14 weekend riders are unchanged), recent_7d still zero for
+every arm, regret classification empty by construction. The only fresh
+evidence tonight is the first full read of yesterday's D35 re-cuts over the
+existing 331 dark rows, and it settles the floor question:
+
+- **Persistence (D35's own test): FAILS.** Days with fail_n ≥ 5: pass side
+  wins per-row at mid on 7 of 10, fail side on 3 — a coin-flip-grade sign
+  test. The fail side's cumulative −$103.5 mid is two days (12-16, 12-30);
+  ex-12-30 it is +$127, and it ran positive through 12-17..12-24.
+- **Concentration: the pass edge is GLD.** Pass side +$208 mid overall,
+  −$221 ex-GLD (GLD pass: +$429 mid across 14 rows).
+- **The GLD question (yesterday's watch item #2): pass side** — and those
+  GLD pass rows are +$125 even at the worst-case touch bound, on GLD's own
+  measured widths (the median fallback is per-underlying; checked the code,
+  no cross-ticker dilution). So the dark window's edge is not "paper profit
+  the quotes won't let you keep"; it's real-ish GLD edge wrapped around a
+  rest-of-universe that loses ~$424 at mid.
+
+**Decision (D36): the credit-to-width floor is NOT adopted** — it stays an
+analysis-only A/B. The lab rejected it on synthetic widths; the forward A/B
+now rejects it on real ones, per the adoption rule D35 wrote down. The true
+signal is GLD concentration, which is a universe-scoring/sizing question —
+lab territory, and moot while the latch holds entries at zero.
+
+**Change (small, analysis-only).** Encoded the adoption test so it stops
+being hand-scored: `regret_summary` adds
+`deadline_window_floor_persistence` (per-day mid scorecard, min fail_n 5;
+tonight 10 scored / 7 pass / 3 fail) and
+`deadline_window_floor_pass_concentration` (top pass underlying + pass
+total ex-top; tonight GLD / −$221). Tests 457 → 461, all green. No live
+path touched.
+
+**Watch tomorrow (01-02, first trading day).** (1) The 14 weekend riders
+re-mark — expect movement in the dark headlines. (2) First genuinely new
+`floor_daily` bucket; the persistence field now updates itself. (3) If
+fail_better_days starts dominating over a sustained stretch AND the pass
+edge survives ex-top, D36 says re-open the floor question — otherwise stop
+spending evenings on it. (4) Unchanged operator items: extend-or-stop on
+CONTEST_END_UTC (day 19; the GLD-touch finding slightly strengthens
+"extend" — some dark-window edge is capturable even at touch), and the
+credentialed `python backtest_lab.py` run to persist W+F lab rows.
